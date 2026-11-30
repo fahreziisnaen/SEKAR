@@ -6,16 +6,16 @@ import { prisma } from '../lib/prisma.js';
 import { keIso } from '../lib/tanggal.js';
 import { requireAuth } from '../middleware/auth.js';
 import { STATUS_EVENT } from './event.js';
-import { filterRentang } from './transaksi.js';
+import { filterRentang, toTransaksiDto, transaksiSelect } from './transaksi.js';
 
 export const laporanRouter = Router();
 laporanRouter.use(requireAuth);
 
-const rekapSchema = z.object({ status: z.enum(STATUS_EVENT).optional() });
+const filterGlobalSchema = z.object({ status: z.enum(STATUS_EVENT).optional() });
 
 /** Untung/rugi per event; `dari`/`sampai` membatasi transaksi yang dihitung, `status` membatasi event. */
 laporanRouter.get('/rekap', async (req, res) => {
-  const { status } = rekapSchema.parse(req.query);
+  const { status } = filterGlobalSchema.parse(req.query);
   const tanggal = filterRentang(req.query);
   const events = await prisma.event.findMany({
     where: status ? { status: status as StatusEvent } : {},
@@ -41,4 +41,27 @@ laporanRouter.get('/rekap', async (req, res) => {
     };
   });
   res.json({ rekap: rows });
+});
+
+/** Seluruh transaksi lintas event untuk laporan global; `dari`/`sampai` membatasi tanggal, `status` membatasi event. */
+laporanRouter.get('/transaksi', async (req, res) => {
+  const { status } = filterGlobalSchema.parse(req.query);
+  const tanggal = filterRentang(req.query);
+  const rows = await prisma.transaksi.findMany({
+    where: {
+      ...(tanggal ? { tanggal } : {}),
+      ...(status ? { event: { status: status as StatusEvent } } : {}),
+    },
+    orderBy: [{ tanggal: 'asc' }, { id: 'asc' }],
+    select: {
+      ...transaksiSelect,
+      event: { select: { id: true, nama: true, tanggal: true, status: true } },
+    },
+  });
+  res.json({
+    transaksi: rows.map((r) => ({
+      ...toTransaksiDto(r),
+      event: { ...r.event, tanggal: keIso(r.event.tanggal) },
+    })),
+  });
 });

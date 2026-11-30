@@ -12,7 +12,7 @@ import { nomorBuktiBerikut } from '../services/bukti.js';
 import { denganTandaTangan } from '../services/tandaTangan.js';
 import { pastikanEvent } from '../services/event.js';
 
-const transaksiSelect = {
+export const transaksiSelect = {
   id: true,
   eventId: true,
   tanggal: true,
@@ -34,9 +34,9 @@ const transaksiSelect = {
   dibuatOleh: { select: { id: true, nama: true, jabatan: true, peran: true, tandaTanganDiperbarui: true } },
 } as const satisfies Prisma.TransaksiSelect;
 
-type TransaksiRow = Prisma.TransaksiGetPayload<{ select: typeof transaksiSelect }>;
+export type TransaksiRow = Prisma.TransaksiGetPayload<{ select: typeof transaksiSelect }>;
 
-function toTransaksiDto(t: TransaksiRow) {
+export function toTransaksiDto(t: TransaksiRow) {
   return {
     id: t.id,
     eventId: t.eventId,

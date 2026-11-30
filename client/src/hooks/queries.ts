@@ -23,6 +23,7 @@ import type {
   StatusMfa,
   TemplateEvent,
   Transaksi,
+  TransaksiGlobal,
   Tugas,
   Vendor,
 } from '../types';
@@ -327,8 +328,8 @@ export interface InputEvent {
   estimasiPengeluaran: number;
 }
 
-/** Perubahan data event memengaruhi daftar, detail, rekap, dan notifikasi. */
-const KEY_EVENT: QueryKey[] = [['event'], ['rekap'], ['notifikasi']];
+/** Perubahan data event memengaruhi daftar, detail, rekap, laporan global, dan notifikasi. */
+const KEY_EVENT: QueryKey[] = [['event'], ['rekap'], ['laporan-transaksi'], ['notifikasi']];
 
 export function useBuatEvent() {
   return useMutasi(
@@ -523,6 +524,16 @@ export function useRekap(query: string | null) {
   return useQuery({
     queryKey: ['rekap', query],
     queryFn: async () => (await api<{ rekap: BarisRekap[] }>(`/laporan/rekap${query}`)).rekap,
+    enabled: query !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** `query` null = tidak dimuat (laporan per event atau jenis lain sedang dibuka). */
+export function useTransaksiGlobal(query: string | null) {
+  return useQuery({
+    queryKey: ['laporan-transaksi', query],
+    queryFn: async () => (await api<{ transaksi: TransaksiGlobal[] }>(`/laporan/transaksi${query}`)).transaksi,
     enabled: query !== null,
     placeholderData: keepPreviousData,
   });

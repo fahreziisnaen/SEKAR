@@ -211,6 +211,10 @@ export interface BarisRekap {
   jumlahTransaksi: number;
 }
 
+export interface TransaksiGlobal extends Transaksi {
+  event: { id: number; nama: string; tanggal: string; status: StatusEvent };
+}
+
 export type Notifikasi =
   | { tipe: 'tenggat'; id: string; event: Ref; judul: string; pic: string | null; tanggal: string; lewat: boolean }
   | { tipe: 'keuangan'; id: string; event: Ref; persen: number };

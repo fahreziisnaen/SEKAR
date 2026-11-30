@@ -415,3 +415,62 @@ describe('impor peserta', () => {
     });
   });
 });
+
+describe('laporan global', () => {
+  it('menampilkan total pemasukan dan pengeluaran global tanpa memilih event di Keuangan Global dan filter Seluruh event', async () => {
+    const ev1 = buatEvent({ id: 7, nama: 'Gathering Uji', status: 'berlangsung' });
+    const ev2 = buatEvent({ id: 8, nama: 'Workshop Uji', status: 'selesai' });
+    const txGlobal = [
+      { ...buatTransaksi(1, 'masuk', 3_000_000, 'Tiket Gathering'), eventId: 7, event: { id: 7, nama: 'Gathering Uji', tanggal: '2025-04-12', status: 'berlangsung' as const } },
+      { ...buatTransaksi(2, 'keluar', 1_200_000, 'Sewa Aula'), eventId: 8, event: { id: 8, nama: 'Workshop Uji', tanggal: '2025-04-15', status: 'selesai' as const } },
+    ];
+    const panggilan = pasangApiPalsu({
+      ...ruteDasar(USER_ADMIN, [ev1, ev2]),
+      'GET /event/:id/transaksi': () => ({ json: { transaksi: [] } }),
+      'GET /laporan/transaksi': ({ path }) => ({
+        json: {
+          transaksi: path.includes('status=selesai') ? txGlobal.filter((t) => t.event.status === 'selesai') : txGlobal,
+        },
+      }),
+      'GET /laporan/rekap': () => ({
+        json: {
+          rekap: [
+            { event: { id: 7, nama: 'Gathering Uji', tanggal: '2025-04-12', status: 'berlangsung' }, masuk: 3_000_000, keluar: 0, jumlahTransaksi: 1 },
+            { event: { id: 8, nama: 'Workshop Uji', tanggal: '2025-04-15', status: 'selesai' }, masuk: 0, keluar: 1_200_000, jumlahTransaksi: 1 },
+          ],
+        },
+      }),
+    });
+    const u = userEvent.setup();
+    renderApp('/laporan');
+
+    // Klik tab Keuangan Global: tanpa memilih event, langsung menampilkan total global.
+    await u.click(await screen.findByRole('tab', { name: /Keuangan Global/ }));
+    expect(await screen.findByRole('heading', { name: 'Laporan Keuangan Global' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Event')).toBeDisabled();
+    expect(screen.getByText('2 event')).toBeInTheDocument();
+    expect(screen.getAllByText('Rp 3.000.000').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Rp 1.200.000').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Rp 1.800.000').length).toBeGreaterThan(0);
+    expect(screen.getByText('Tiket Gathering')).toBeInTheDocument();
+    expect(screen.getByText('Sewa Aula')).toBeInTheDocument();
+    expect(within(screen.getByRole('article')).getByText('Workshop Uji')).toBeInTheDocument();
+
+    // Filter status berfungsi di mode global.
+    await u.selectOptions(screen.getByLabelText('Status'), 'selesai');
+    await waitFor(() => expect(panggilan.some((p) => p.path === '/laporan/transaksi?status=selesai')).toBe(true));
+    expect(screen.queryByText('Tiket Gathering')).not.toBeInTheDocument();
+    expect(screen.getByText('Sewa Aula')).toBeInTheDocument();
+
+    // Tab Laporan Pengeluaran + opsi dropdown "Seluruh event (Global)".
+    await u.selectOptions(screen.getByLabelText('Status'), 'semua');
+    await u.click(screen.getByRole('tab', { name: /Laporan Pengeluaran/ }));
+    await u.selectOptions(screen.getByLabelText('Event'), 'semua');
+    expect(await screen.findByRole('heading', { name: 'Laporan Pengeluaran Global' })).toBeInTheDocument();
+    expect(screen.getAllByText('Rp 1.200.000').length).toBeGreaterThan(0);
+
+    // Tab Rekap Event juga menampilkan ringkasan total global.
+    await u.click(screen.getByRole('tab', { name: /Rekap Event/ }));
+    expect(await screen.findByText('Total (2 event)')).toBeInTheDocument();
+  });
+});

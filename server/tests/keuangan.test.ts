@@ -153,6 +153,16 @@ describe('laporan & notifikasi', () => {
     const selesai2024 = await sesi.agent.get('/api/laporan/rekap?status=selesai&dari=2024-12-01&sampai=2024-12-31');
     expect(selesai2024.body.rekap).toHaveLength(1);
     expect(selesai2024.body.rekap[0]).toMatchObject({ masuk: 0, keluar: 5150000 });
+
+    const globalSemua = await sesi.agent.get('/api/laporan/transaksi');
+    expect(globalSemua.status).toBe(200);
+    expect(globalSemua.body.transaksi).toHaveLength(3);
+    expect(globalSemua.body.transaksi[0].event).toMatchObject({ id: ev2.id, nama: 'Family Day', status: 'selesai' });
+
+    const globalFilter = await sesi.agent.get('/api/laporan/transaksi?status=selesai&dari=2024-12-01&sampai=2024-12-31');
+    expect(globalFilter.status).toBe(200);
+    expect(globalFilter.body.transaksi).toHaveLength(1);
+    expect(globalFilter.body.transaksi[0]).toMatchObject({ jenis: 'keluar', nominal: 5150000, event: { nama: 'Family Day' } });
   });
 
   it('memberi notifikasi tenggat dan pengeluaran mendekati budget sesuai pengaturan', async () => {
