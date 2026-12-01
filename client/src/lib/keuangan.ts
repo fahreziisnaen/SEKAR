@@ -1,4 +1,4 @@
-import type { JenisTransaksi, KategoriKeuangan, Transaksi } from '../types';
+import type { BarisKategoriLaporan, JenisTransaksi, KategoriKeuangan, Transaksi } from '../types';
 
 export interface Ringkasan {
   masuk: number;
@@ -138,4 +138,59 @@ export function capaian(r: Pick<Ringkasan, 'masuk' | 'keluar'>, target: number, 
     return { label, nilai, acuan, pct, lebar: Math.min(100, pct) };
   };
   return [buat('Pemasukan vs target', r.masuk, target), buat('Pengeluaran vs budget', r.keluar, budget)];
+}
+
+export interface BarisRingkasanKategori {
+  kategoriId: number;
+  nama: string;
+  jenis: JenisTransaksi;
+  total: number;
+  jumlahTransaksi: number;
+  /** Lebar batang relatif terhadap kategori terbesar di jenis yang sama (0–100). */
+  lebar: number;
+  /** Porsi terhadap total jenis yang sama (0–100). */
+  porsi: number;
+}
+
+export interface RingkasanKategori {
+  masuk: BarisRingkasanKategori[];
+  keluar: BarisRingkasanKategori[];
+  totalMasuk: number;
+  totalKeluar: number;
+  saldo: number;
+  jumlahTransaksiMasuk: number;
+  jumlahTransaksiKeluar: number;
+}
+
+/** Kelompokkan laporan kategori menjadi daftar pemasukan & pengeluaran beserta porsi persentasenya. */
+export function ringkasKategori(rows: BarisKategoriLaporan[]): RingkasanKategori {
+  const siapkan = (jenis: JenisTransaksi) => {
+    const items = rows
+      .filter((r) => r.kategori.jenis === jenis)
+      .sort((a, b) => b.total - a.total || a.kategori.nama.localeCompare(b.kategori.nama));
+    const totalJenis = items.reduce((s, r) => s + r.total, 0);
+    const terbesar = items[0]?.total || 1;
+    const jumlahTransaksi = items.reduce((s, r) => s + r.jumlahTransaksi, 0);
+    const list: BarisRingkasanKategori[] = items.map((r) => ({
+      kategoriId: r.kategori.id,
+      nama: r.kategori.nama,
+      jenis,
+      total: r.total,
+      jumlahTransaksi: r.jumlahTransaksi,
+      lebar: Math.round((r.total / terbesar) * 100),
+      porsi: totalJenis ? Math.round((r.total / totalJenis) * 100) : 0,
+    }));
+    return { list, totalJenis, jumlahTransaksi };
+  };
+  const m = siapkan('masuk');
+  const k = siapkan('keluar');
+  return {
+    masuk: m.list,
+    keluar: k.list,
+    totalMasuk: m.totalJenis,
+    totalKeluar: k.totalJenis,
+    saldo: m.totalJenis - k.totalJenis,
+    jumlahTransaksiMasuk: m.jumlahTransaksi,
+    jumlahTransaksiKeluar: k.jumlahTransaksi,
+  };
 }

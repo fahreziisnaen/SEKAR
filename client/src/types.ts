@@ -211,8 +211,10 @@ export interface BarisRekap {
   jumlahTransaksi: number;
 }
 
-export interface TransaksiGlobal extends Transaksi {
-  event: { id: number; nama: string; tanggal: string; status: StatusEvent };
+export interface BarisKategoriLaporan {
+  kategori: KategoriKeuangan;
+  total: number;
+  jumlahTransaksi: number;
 }
 
 export type Notifikasi =

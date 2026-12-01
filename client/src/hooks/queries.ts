@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router';
 import { api, ApiError, keFormData, kirimBerkas, type OnProgres } from '../lib/api';
 import { hariIni } from '../lib/tanggal';
 import type {
+  BarisKategoriLaporan,
   BarisRekap,
   DataPasangMfa,
   Dokumen,
@@ -23,7 +24,6 @@ import type {
   StatusMfa,
   TemplateEvent,
   Transaksi,
-  TransaksiGlobal,
   Tugas,
   Vendor,
 } from '../types';
@@ -328,8 +328,8 @@ export interface InputEvent {
   estimasiPengeluaran: number;
 }
 
-/** Perubahan data event memengaruhi daftar, detail, rekap, laporan global, dan notifikasi. */
-const KEY_EVENT: QueryKey[] = [['event'], ['rekap'], ['laporan-transaksi'], ['notifikasi']];
+/** Perubahan data event memengaruhi daftar, detail, rekap, laporan kategori, dan notifikasi. */
+const KEY_EVENT: QueryKey[] = [['event'], ['rekap'], ['laporan-kategori'], ['notifikasi']];
 
 export function useBuatEvent() {
   return useMutasi(
@@ -529,11 +529,11 @@ export function useRekap(query: string | null) {
   });
 }
 
-/** `query` null = tidak dimuat (laporan per event atau jenis lain sedang dibuka). */
-export function useTransaksiGlobal(query: string | null) {
+/** `query` null = tidak dimuat (jenis laporan lain sedang dibuka). */
+export function useLaporanKategori(query: string | null) {
   return useQuery({
-    queryKey: ['laporan-transaksi', query],
-    queryFn: async () => (await api<{ transaksi: TransaksiGlobal[] }>(`/laporan/transaksi${query}`)).transaksi,
+    queryKey: ['laporan-kategori', query],
+    queryFn: async () => (await api<{ kategori: BarisKategoriLaporan[] }>(`/laporan/kategori${query}`)).kategori,
     enabled: query !== null,
     placeholderData: keepPreviousData,
   });

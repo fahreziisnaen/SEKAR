@@ -153,16 +153,37 @@ describe('laporan & notifikasi', () => {
     const selesai2024 = await sesi.agent.get('/api/laporan/rekap?status=selesai&dari=2024-12-01&sampai=2024-12-31');
     expect(selesai2024.body.rekap).toHaveLength(1);
     expect(selesai2024.body.rekap[0]).toMatchObject({ masuk: 0, keluar: 5150000 });
+  });
 
-    const globalSemua = await sesi.agent.get('/api/laporan/transaksi');
-    expect(globalSemua.status).toBe(200);
-    expect(globalSemua.body.transaksi).toHaveLength(3);
-    expect(globalSemua.body.transaksi[0].event).toMatchObject({ id: ev2.id, nama: 'Family Day', status: 'selesai' });
+  it('merekap total pemasukan dan pengeluaran per kategori untuk satu event maupun seluruh event', async () => {
+    const { admin, m, sesi, ev } = await siapkan();
+    const ev2 = await createEvent(sesi, admin.id, { nama: 'Family Day', tanggal: '2024-12-10' });
+    await sesi.agent.put(`/api/event/${ev2.id}`).set('x-csrf-token', sesi.token).send({ nama: 'Family Day', tanggal: '2024-12-10', lokasi: 'Batu', picId: admin.id, status: 'selesai', tahap: 4 });
+    const tx = (eventId: number, kategoriId: number, nominal: number, tanggal: string) =>
+      sesi.agent.post(`/api/event/${eventId}/transaksi`).set('x-csrf-token', sesi.token).send({ tanggal, keterangan: 'X', kategoriId, nominal, metodeId: m.metode.id, pihak: 'Pemberi Uji' });
+    await tx(ev.id, m.masuk.id, 3000000, '2025-04-01');
+    await tx(ev.id, m.keluar.id, 750000, '2025-04-02');
+    await tx(ev2.id, m.masuk.id, 4800000, '2024-11-20');
+    await tx(ev2.id, m.keluar.id, 5150000, '2024-12-10');
 
-    const globalFilter = await sesi.agent.get('/api/laporan/transaksi?status=selesai&dari=2024-12-01&sampai=2024-12-31');
-    expect(globalFilter.status).toBe(200);
-    expect(globalFilter.body.transaksi).toHaveLength(1);
-    expect(globalFilter.body.transaksi[0]).toMatchObject({ jenis: 'keluar', nominal: 5150000, event: { nama: 'Family Day' } });
+    const perEvent = await sesi.agent.get(`/api/laporan/kategori?eventId=${ev.id}`);
+    expect(perEvent.status).toBe(200);
+    expect(perEvent.body.kategori).toEqual([
+      { kategori: { id: m.masuk.id, nama: 'Tiket', jenis: 'masuk' }, total: 3000000, jumlahTransaksi: 1 },
+      { kategori: { id: m.keluar.id, nama: 'Venue', jenis: 'keluar' }, total: 750000, jumlahTransaksi: 1 },
+    ]);
+
+    const semua = await sesi.agent.get('/api/laporan/kategori');
+    expect(semua.status).toBe(200);
+    expect(semua.body.kategori).toEqual([
+      { kategori: { id: m.masuk.id, nama: 'Tiket', jenis: 'masuk' }, total: 7800000, jumlahTransaksi: 2 },
+      { kategori: { id: m.keluar.id, nama: 'Venue', jenis: 'keluar' }, total: 5900000, jumlahTransaksi: 2 },
+    ]);
+
+    const selesaiDesember = await sesi.agent.get('/api/laporan/kategori?status=selesai&dari=2024-12-01&sampai=2024-12-31');
+    expect(selesaiDesember.body.kategori).toEqual([
+      { kategori: { id: m.keluar.id, nama: 'Venue', jenis: 'keluar' }, total: 5150000, jumlahTransaksi: 1 },
+    ]);
   });
 
   it('memberi notifikasi tenggat dan pengeluaran mendekati budget sesuai pengaturan', async () => {

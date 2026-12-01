@@ -416,61 +416,74 @@ describe('impor peserta', () => {
   });
 });
 
-describe('laporan global', () => {
-  it('menampilkan total pemasukan dan pengeluaran global tanpa memilih event di Keuangan Global dan filter Seluruh event', async () => {
-    const ev1 = buatEvent({ id: 7, nama: 'Gathering Uji', status: 'berlangsung' });
-    const ev2 = buatEvent({ id: 8, nama: 'Workshop Uji', status: 'selesai' });
-    const txGlobal = [
-      { ...buatTransaksi(1, 'masuk', 3_000_000, 'Tiket Gathering'), eventId: 7, event: { id: 7, nama: 'Gathering Uji', tanggal: '2025-04-12', status: 'berlangsung' as const } },
-      { ...buatTransaksi(2, 'keluar', 1_200_000, 'Sewa Aula'), eventId: 8, event: { id: 8, nama: 'Workshop Uji', tanggal: '2025-04-15', status: 'selesai' as const } },
-    ];
+describe('laporan per kategori', () => {
+  it('menampilkan total pemasukan dan pengeluaran per kategori untuk event aktif dan seluruh event serta ekspor CSV', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:uji');
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    try {
     const panggilan = pasangApiPalsu({
-      ...ruteDasar(USER_ADMIN, [ev1, ev2]),
+      ...ruteDasar(USER_ADMIN, [buatEvent(), buatEvent({ id: 8, nama: 'Workshop Uji', status: 'selesai' })]),
       'GET /event/:id/transaksi': () => ({ json: { transaksi: [] } }),
-      'GET /laporan/transaksi': ({ path }) => ({
-        json: {
-          transaksi: path.includes('status=selesai') ? txGlobal.filter((t) => t.event.status === 'selesai') : txGlobal,
-        },
-      }),
-      'GET /laporan/rekap': () => ({
-        json: {
-          rekap: [
-            { event: { id: 7, nama: 'Gathering Uji', tanggal: '2025-04-12', status: 'berlangsung' }, masuk: 3_000_000, keluar: 0, jumlahTransaksi: 1 },
-            { event: { id: 8, nama: 'Workshop Uji', tanggal: '2025-04-15', status: 'selesai' }, masuk: 0, keluar: 1_200_000, jumlahTransaksi: 1 },
-          ],
-        },
-      }),
+      'GET /laporan/kategori': ({ path }) => {
+        if (path.includes('eventId=7')) {
+          return {
+            json: {
+              kategori: [
+                { kategori: { id: 1, nama: 'Tiket', jenis: 'masuk' }, total: 3_000_000, jumlahTransaksi: 2 },
+                { kategori: { id: 2, nama: 'Venue', jenis: 'keluar' }, total: 1_000_000, jumlahTransaksi: 1 },
+              ],
+            },
+          };
+        }
+        if (path.includes('status=selesai')) {
+          return {
+            json: {
+              kategori: [{ kategori: { id: 3, nama: 'Konsumsi', jenis: 'keluar' }, total: 2_500_000, jumlahTransaksi: 3 }],
+            },
+          };
+        }
+        return {
+          json: {
+            kategori: [
+              { kategori: { id: 1, nama: 'Tiket', jenis: 'masuk' }, total: 5_000_000, jumlahTransaksi: 4 },
+              { kategori: { id: 2, nama: 'Venue', jenis: 'keluar' }, total: 1_000_000, jumlahTransaksi: 1 },
+              { kategori: { id: 3, nama: 'Konsumsi', jenis: 'keluar' }, total: 2_500_000, jumlahTransaksi: 3 },
+            ],
+          },
+        };
+      },
     });
+
     const u = userEvent.setup();
     renderApp('/laporan');
 
-    // Klik tab Keuangan Global: tanpa memilih event, langsung menampilkan total global.
-    await u.click(await screen.findByRole('tab', { name: /Keuangan Global/ }));
-    expect(await screen.findByRole('heading', { name: 'Laporan Keuangan Global' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Event')).toBeDisabled();
-    expect(screen.getByText('2 event')).toBeInTheDocument();
+    await u.click(await screen.findByRole('tab', { name: /Per Kategori/i }));
+    expect(await screen.findByRole('heading', { name: 'Laporan Pemasukan & Pengeluaran per Kategori' })).toBeInTheDocument();
     expect(screen.getAllByText('Rp 3.000.000').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Rp 1.200.000').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Rp 1.800.000').length).toBeGreaterThan(0);
-    expect(screen.getByText('Tiket Gathering')).toBeInTheDocument();
-    expect(screen.getByText('Sewa Aula')).toBeInTheDocument();
-    expect(within(screen.getByRole('article')).getByText('Workshop Uji')).toBeInTheDocument();
+    expect(screen.getAllByText('Rp 1.000.000').length).toBeGreaterThan(0);
+    expect(screen.getByText('1 kategori · 2 transaksi')).toBeInTheDocument();
+    expect(panggilan.some((p) => p.path === '/laporan/kategori?eventId=7')).toBe(true);
 
-    // Filter status berfungsi di mode global.
+    // Filter Status dinonaktifkan saat masih memilih satu event.
+    expect(screen.getByLabelText('Status')).toBeDisabled();
+
+    // Pindah ke seluruh event: filter Status aktif dan memuat data lintas event.
+    await u.selectOptions(screen.getByLabelText('Event'), '');
+    expect((await screen.findAllByText('Konsumsi')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Rp 5.000.000').length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('Status')).toBeEnabled();
+
     await u.selectOptions(screen.getByLabelText('Status'), 'selesai');
-    await waitFor(() => expect(panggilan.some((p) => p.path === '/laporan/transaksi?status=selesai')).toBe(true));
-    expect(screen.queryByText('Tiket Gathering')).not.toBeInTheDocument();
-    expect(screen.getByText('Sewa Aula')).toBeInTheDocument();
+    expect(await screen.findByText('Belum ada transaksi pemasukan pada filter ini.')).toBeInTheDocument();
+    expect(panggilan.some((p) => p.path === '/laporan/kategori?status=selesai')).toBe(true);
 
-    // Tab Laporan Pengeluaran + opsi dropdown "Seluruh event (Global)".
-    await u.selectOptions(screen.getByLabelText('Status'), 'semua');
-    await u.click(screen.getByRole('tab', { name: /Laporan Pengeluaran/ }));
-    await u.selectOptions(screen.getByLabelText('Event'), 'semua');
-    expect(await screen.findByRole('heading', { name: 'Laporan Pengeluaran Global' })).toBeInTheDocument();
-    expect(screen.getAllByText('Rp 1.200.000').length).toBeGreaterThan(0);
-
-    // Tab Rekap Event juga menampilkan ringkasan total global.
-    await u.click(screen.getByRole('tab', { name: /Rekap Event/ }));
-    expect(await screen.findByText('Total (2 event)')).toBeInTheDocument();
+    // Ekspor ke Excel (CSV).
+    await u.click(screen.getByRole('button', { name: 'Export Excel' }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('status')).toHaveTextContent('Menyiapkan Per Kategori (Excel)');
+    } finally {
+      createObjectURL.mockRestore();
+      revokeObjectURL.mockRestore();
+    }
   });
 });

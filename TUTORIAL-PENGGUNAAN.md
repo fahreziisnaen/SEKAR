@@ -493,6 +493,7 @@ Progres event dihitung dari jumlah kebutuhan yang sudah selesai. Kebutuhan yang 
    | Laporan Keuangan | Semua transaksi beserta saldo berjalan |
    | Laporan Pemasukan | Rincian dana masuk |
    | Laporan Pengeluaran | Rincian dana keluar |
+   | Per Kategori | Total pemasukan dan pengeluaran per kategori (per event atau seluruh event) |
    | Keuntungan / Kerugian | Perbandingan untung/rugi antar event |
    | Rekap Event | Semua event dalam satu tabel |
    | Administrasi | Ringkasan dokumen, peserta, vendor, dan kebutuhan |

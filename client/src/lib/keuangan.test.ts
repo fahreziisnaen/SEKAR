@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { JenisTransaksi, KategoriKeuangan, Transaksi } from '../types';
-import { barisLaporan, budgetVsRealisasi, capaian, margin, perKategori, ringkas } from './keuangan';
+import { barisLaporan, budgetVsRealisasi, capaian, margin, perKategori, ringkas, ringkasKategori } from './keuangan';
 
 const KATEGORI: KategoriKeuangan[] = [
   { id: 1, nama: 'Tiket', jenis: 'masuk' },
@@ -102,5 +102,42 @@ describe('capaian', () => {
     const [masuk, keluar] = capaian({ masuk: 12_750_000, keluar: 8_230_000 }, 12_000_000, 8_600_000);
     expect(masuk).toMatchObject({ pct: 106, lebar: 100 });
     expect(keluar).toMatchObject({ pct: 96, lebar: 96 });
+  });
+});
+
+describe('ringkasKategori', () => {
+  it('mengelompokkan pemasukan dan pengeluaran per kategori beserta porsi dan total', () => {
+    const rk = ringkasKategori([
+      { kategori: { id: 2, nama: 'Sponsorship', jenis: 'masuk' }, total: 5_000_000, jumlahTransaksi: 1 },
+      { kategori: { id: 1, nama: 'Tiket', jenis: 'masuk' }, total: 7_500_000, jumlahTransaksi: 2 },
+      { kategori: { id: 4, nama: 'Konsumsi', jenis: 'keluar' }, total: 1_500_000, jumlahTransaksi: 3 },
+      { kategori: { id: 3, nama: 'Venue', jenis: 'keluar' }, total: 3_500_000, jumlahTransaksi: 1 },
+    ]);
+    expect(rk.totalMasuk).toBe(12_500_000);
+    expect(rk.totalKeluar).toBe(5_000_000);
+    expect(rk.saldo).toBe(7_500_000);
+    expect(rk.jumlahTransaksiMasuk).toBe(3);
+    expect(rk.jumlahTransaksiKeluar).toBe(4);
+    expect(rk.masuk.map((b) => [b.nama, b.porsi, b.lebar])).toEqual([
+      ['Tiket', 60, 100],
+      ['Sponsorship', 40, 67],
+    ]);
+    expect(rk.keluar.map((b) => [b.nama, b.porsi, b.lebar])).toEqual([
+      ['Venue', 70, 100],
+      ['Konsumsi', 30, 43],
+    ]);
+  });
+
+  it('mengembalikan nilai nol saat tidak ada data kategori', () => {
+    const rk = ringkasKategori([]);
+    expect(rk).toEqual({
+      masuk: [],
+      keluar: [],
+      totalMasuk: 0,
+      totalKeluar: 0,
+      saldo: 0,
+      jumlahTransaksiMasuk: 0,
+      jumlahTransaksiKeluar: 0,
+    });
   });
 });

@@ -10,31 +10,31 @@ import {
   useEventDetail,
   useEvents,
   useHariIni,
+  useLaporanKategori,
   useOrganisasiPublik,
   usePeserta,
   useRekap,
   useTransaksi,
-  useTransaksiGlobal,
   useTugas,
   useVendor,
 } from '../hooks/queries';
 import { namaFileCsv, unduhCsv, type Sel } from '../lib/ekspor';
 import { formatTanggalPanjang } from '../lib/format';
-import { barisLaporan, margin, ringkas } from '../lib/keuangan';
+import { barisLaporan, margin, ringkas, ringkasKategori } from '../lib/keuangan';
 import { LABEL_STATUS_EVENT, STATUS_EVENT } from '../lib/label';
 import { daftarPeriode, queryPeriode } from '../lib/tanggal';
-import type { EventDetail, EventRingkas, StatusEvent, TransaksiGlobal } from '../types';
+import type { EventDetail, EventRingkas, StatusEvent } from '../types';
 import { EventOverview } from '../features/event/EventOverview';
-import { LaporanAdministrasi, LaporanKeuangan, RekapEvent, barisAdministrasi } from '../features/laporan/Seksi';
+import { LaporanAdministrasi, LaporanKategori, LaporanKeuangan, RekapEvent, barisAdministrasi } from '../features/laporan/Seksi';
 
-type Jenis = 'global' | 'ringkasan' | 'keuangan' | 'pemasukan' | 'pengeluaran' | 'profit' | 'rekap' | 'administrasi';
+type Jenis = 'ringkasan' | 'keuangan' | 'pemasukan' | 'pengeluaran' | 'kategori' | 'profit' | 'rekap' | 'administrasi';
 
 const JENIS: [Jenis, string, string, NamaIkon][] = [
-  ['global', 'Keuangan Global', 'Total pemasukan & pengeluaran semua event', 'chart'],
   ['ringkasan', 'Ringkasan Event', 'Informasi & status event', 'cal'],
   ['keuangan', 'Laporan Keuangan', 'Semua transaksi & saldo', 'wallet'],
   ['pemasukan', 'Laporan Pemasukan', 'Rincian dana masuk', 'up'],
   ['pengeluaran', 'Laporan Pengeluaran', 'Rincian dana keluar', 'down'],
+  ['kategori', 'Per Kategori', 'Total masuk & keluar per kategori', 'chart'],
   ['profit', 'Keuntungan / Kerugian', 'Perbandingan antar event', 'trend'],
   ['rekap', 'Rekap Event', 'Semua event dalam satu tabel', 'list'],
   ['administrasi', 'Administrasi', 'Dokumen, peserta, vendor', 'file'],
@@ -46,18 +46,18 @@ const kelasSelect = 'rounded-[10px] border border-line-input bg-white px-3 py-2.
 /** Isi laporan; setiap jenis hanya memuat data yang ia butuhkan. */
 function useDataLaporan(
   jenis: Jenis,
-  modeGlobal: boolean,
   event: EventRingkas,
   rentang: { dari: string | null; sampai: string | null },
-  qsGlobal: string,
+  qsRekap: string,
+  qsKategori: string | null,
 ) {
-  const perTransaksi = jenis === 'global' || jenis === 'keuangan' || jenis === 'pemasukan' || jenis === 'pengeluaran';
+  const perTransaksi = jenis === 'keuangan' || jenis === 'pemasukan' || jenis === 'pengeluaran';
   const antarEvent = jenis === 'profit' || jenis === 'rekap';
   const perAdministrasi = jenis === 'administrasi';
   return {
-    tx: useTransaksi(perTransaksi && !modeGlobal ? event.id : undefined, rentang),
-    txGlobal: useTransaksiGlobal(perTransaksi && modeGlobal ? qsGlobal : null),
-    rekap: useRekap(antarEvent ? qsGlobal : null),
+    tx: useTransaksi(perTransaksi ? event.id : undefined, rentang),
+    rekap: useRekap(antarEvent ? qsRekap : null),
+    kategori: useLaporanKategori(qsKategori),
     detail: useEventDetail(jenis === 'ringkasan' || perAdministrasi ? event.id : undefined),
     dokumen: useDokumen(perAdministrasi ? event.id : undefined),
     peserta: usePeserta(perAdministrasi ? event.id : undefined),
@@ -82,72 +82,62 @@ export function LaporanPage() {
   const periodeList = daftarPeriode(hari);
   const periode = periodeList.find((p) => p.kunci === params.get('periode')) ?? periodeList[0];
   const status: StatusEvent | 'semua' = STATUS_EVENT.find((s) => s === params.get('status')) ?? 'semua';
-  const bisaGlobal = jenis === 'keuangan' || jenis === 'pemasukan' || jenis === 'pengeluaran';
-  const modeGlobal = jenis === 'global' || (bisaGlobal && params.get('event') === 'semua');
+  const isKategori = jenis === 'kategori';
+  const semuaEvent = isKategori && params.get('cakupan') === 'semua';
   const antarEvent = jenis === 'profit' || jenis === 'rekap';
-  const pakaiStatus = antarEvent || modeGlobal;
+  const pakaiStatus = antarEvent || semuaEvent;
   const pakaiPeriode = jenis !== 'ringkasan' && jenis !== 'administrasi';
   const rentang = pakaiPeriode ? periode : periodeList[0];
-  const qsGlobal = queryPeriode(rentang, { status: status === 'semua' ? undefined : status });
+  const qsRekap = queryPeriode(rentang, { status: status === 'semua' ? undefined : status });
+  const qsKategori =
+    isKategori && (semuaEvent || event)
+      ? queryPeriode(rentang, semuaEvent ? { status: status === 'semua' ? undefined : status } : { eventId: String(event!.id) })
+      : null;
 
   const ubah = (k: string, v: string, bawaan: string) =>
     setParams(
       (p) => {
         if (v === bawaan) p.delete(k);
         else p.set(k, v);
+        if (k === 'jenis' && v !== 'kategori') p.delete('cakupan');
         return p;
       },
       { replace: true },
     );
 
   // Hook dipanggil tanpa syarat; tanpa event, AppShell sudah menampilkan keadaan kosong.
-  const data = useDataLaporan(jenis, modeGlobal, event ?? ({ id: 0 } as EventRingkas), rentang, qsGlobal);
+  const data = useDataLaporan(jenis, event ?? ({ id: 0 } as EventRingkas), rentang, qsRekap, qsKategori);
   if (!event) return null;
   const label = JENIS.find(([k]) => k === jenis)![1];
-  const txAktif = modeGlobal ? data.txGlobal : data.tx;
-  const r = ringkas(txAktif.data ?? []);
-  const eventSesuaiStatus = status === 'semua' ? events : events.filter((e) => e.status === status);
-  const globalInfo = modeGlobal
-    ? {
-        statusLabel: status === 'semua' ? null : LABEL_STATUS_EVENT[status],
-        periodeLabel: periode.kunci === 'semua' ? 'Semua periode' : periode.label,
-        jumlahEvent: eventSesuaiStatus.length,
-      }
-    : undefined;
+  const r = ringkas(data.tx.data ?? []);
 
   const barisCsv = (): Sel[][] | null => {
-    if (jenis === 'global' || jenis === 'keuangan' || jenis === 'pemasukan' || jenis === 'pengeluaran') {
-      if (!txAktif.data) return null;
+    if (jenis === 'keuangan' || jenis === 'pemasukan' || jenis === 'pengeluaran') {
+      if (!data.tx.data) return null;
       const f = jenis === 'pemasukan' ? 'masuk' : jenis === 'pengeluaran' ? 'keluar' : null;
-      if (modeGlobal) {
-        return [
-          ['Tanggal', 'Event', 'Keterangan', 'Kategori', 'Metode', 'Pemasukan', 'Pengeluaran', 'Saldo'],
-          ...barisLaporan(r.list, f).rows.map(({ tx, saldo }) => [
-            tx.tanggal,
-            (tx as TransaksiGlobal).event.nama,
-            tx.keterangan,
-            tx.kategori.nama,
-            tx.metode.nama,
-            tx.jenis === 'masuk' ? tx.nominal : '',
-            tx.jenis === 'keluar' ? tx.nominal : '',
-            saldo,
-          ]),
-        ];
-      }
       return [
         ['Tanggal', 'Keterangan', 'Kategori', 'Metode', 'Pemasukan', 'Pengeluaran', 'Saldo'],
         ...barisLaporan(r.list, f).rows.map(({ tx, saldo }) => [tx.tanggal, tx.keterangan, tx.kategori.nama, tx.metode.nama, tx.jenis === 'masuk' ? tx.nominal : '', tx.jenis === 'keluar' ? tx.nominal : '', saldo]),
       ];
     }
+    if (isKategori) {
+      if (!data.kategori.data) return null;
+      const rk = ringkasKategori(data.kategori.data);
+      const barisJenis = (labelJenis: string, list: typeof rk.masuk) => list.map((b) => [labelJenis, b.nama, b.jumlahTransaksi, b.porsi, b.total]);
+      return [
+        ['Jenis', 'Kategori', 'Jumlah Transaksi', 'Porsi (%)', 'Total'],
+        ...barisJenis('Pemasukan', rk.masuk),
+        ['Total Pemasukan', '', rk.jumlahTransaksiMasuk, rk.masuk.length ? 100 : 0, rk.totalMasuk],
+        ...barisJenis('Pengeluaran', rk.keluar),
+        ['Total Pengeluaran', '', rk.jumlahTransaksiKeluar, rk.keluar.length ? 100 : 0, rk.totalKeluar],
+        ['Selisih (Keuntungan/Kerugian)', '', rk.jumlahTransaksiMasuk + rk.jumlahTransaksiKeluar, '', rk.saldo],
+      ];
+    }
     if (antarEvent) {
       if (!data.rekap.data) return null;
-      const rows = data.rekap.data;
-      const totalMasuk = rows.reduce((s, row) => s + row.masuk, 0);
-      const totalKeluar = rows.reduce((s, row) => s + row.keluar, 0);
-      const totalTx = rows.reduce((s, row) => s + row.jumlahTransaksi, 0);
       return [
         ['Event', 'Tanggal', 'Status', 'Pemasukan', 'Pengeluaran', 'Untung/Rugi', 'Margin (%)'],
-        ...rows.map(({ event: x, masuk, keluar, jumlahTransaksi }) => [
+        ...data.rekap.data.map(({ event: x, masuk, keluar, jumlahTransaksi }) => [
           x.nama,
           x.tanggal,
           LABEL_STATUS_EVENT[x.status],
@@ -156,9 +146,6 @@ export function LaporanPage() {
           masuk - keluar,
           jumlahTransaksi ? margin({ masuk, saldo: masuk - keluar }) : '',
         ]),
-        ...(rows.length
-          ? [['Total', '', `${rows.length} event`, totalMasuk, totalKeluar, totalMasuk - totalKeluar, totalTx ? margin({ masuk: totalMasuk, saldo: totalMasuk - totalKeluar }) : '']]
-          : []),
       ];
     }
     if (jenis === 'administrasi') {
@@ -184,7 +171,7 @@ export function LaporanPage() {
   const eksporExcel = () => {
     const baris = barisCsv();
     if (!baris) return toast('Data laporan masih dimuat. Coba lagi sebentar.');
-    unduhCsv(namaFileCsv(label, antarEvent || modeGlobal ? 'semua event' : event.nama), baris);
+    unduhCsv(namaFileCsv(label, antarEvent || semuaEvent ? 'semua event' : event.nama), baris);
     toast(`Menyiapkan ${label} (Excel)…`);
   };
 
@@ -194,9 +181,22 @@ export function LaporanPage() {
     setTimeout(() => window.print(), 300);
   };
 
-  const { rekap, detail, dokumen, peserta, vendor, tugas } = data;
+  const { tx, rekap, kategori, detail, dokumen, peserta, vendor, tugas } = data;
   let isi: ReactNode;
   if (jenis === 'ringkasan') isi = detail.isError ? <GagalMemuat error={detail.error} onRetry={() => void detail.refetch()} /> : <Ringkasan event={detail.data} />;
+  else if (isKategori)
+    isi = kategori.isPending ? (
+      <Memuat varian="tabel" baris={6} className="rounded-[20px] border border-line bg-white" />
+    ) : kategori.isError ? (
+      <GagalMemuat error={kategori.error} onRetry={() => void kategori.refetch()} />
+    ) : (
+      <LaporanKategori
+        event={semuaEvent ? null : event}
+        rows={kategori.data}
+        periodeLabel={periode.label}
+        statusLabel={semuaEvent && status !== 'semua' ? LABEL_STATUS_EVENT[status] : null}
+      />
+    );
   else if (antarEvent)
     isi = rekap.isPending ? <Memuat varian="tabel" baris={6} className="rounded-[20px] border border-line bg-white" /> : rekap.isError ? <GagalMemuat error={rekap.error} onRetry={() => void rekap.refetch()} /> : <RekapEvent rows={rekap.data} organisasi={org?.nama ?? null} />;
   else if (jenis === 'administrasi') {
@@ -209,16 +209,7 @@ export function LaporanPage() {
     ) : (
       <Memuat varian="tabel" baris={6} className="rounded-[20px] border border-line bg-white" />
     );
-  } else
-    isi = txAktif.isPending ? (
-      <Memuat varian="tabel" baris={6} className="rounded-[20px] border border-line bg-white" />
-    ) : txAktif.isError ? (
-      <GagalMemuat error={txAktif.error} onRetry={() => void txAktif.refetch()} />
-    ) : (
-      <LaporanKeuangan event={modeGlobal ? undefined : event} r={r} jenis={jenis} globalInfo={globalInfo} />
-    );
-
-  const selaluGlobal = antarEvent || jenis === 'global';
+  } else isi = tx.isPending ? <Memuat varian="tabel" baris={6} className="rounded-[20px] border border-line bg-white" /> : tx.isError ? <GagalMemuat error={tx.error} onRetry={() => void tx.refetch()} /> : <LaporanKeuangan event={event} r={r} jenis={jenis} />;
 
   return (
     <div className="flex animate-fade-up flex-col gap-5">
@@ -241,19 +232,19 @@ export function LaporanPage() {
         <label className={kelasFilter}>
           Event
           <select
-            value={selaluGlobal ? '' : modeGlobal ? 'semua' : event.id}
-            disabled={selaluGlobal}
+            value={antarEvent || semuaEvent ? '' : event.id}
+            disabled={antarEvent}
             onChange={(ev) => {
-              if (ev.target.value === 'semua') ubah('event', 'semua', '');
+              const v = ev.target.value;
+              if (v === '') ubah('cakupan', 'semua', '');
               else {
-                ubah('event', '', '');
-                pilih(Number(ev.target.value));
+                if (semuaEvent) ubah('cakupan', '', '');
+                pilih(Number(v));
               }
             }}
             className={kelasSelect}
           >
-            {selaluGlobal && <option value="">Seluruh event (Global)</option>}
-            {bisaGlobal && <option value="semua">Seluruh event (Global)</option>}
+            {(antarEvent || isKategori) && <option value="">Seluruh event</option>}
             {events.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.nama}
@@ -266,7 +257,7 @@ export function LaporanPage() {
           <select value={pakaiPeriode ? periode.kunci : periodeList[0].kunci} disabled={!pakaiPeriode} onChange={(ev) => ubah('periode', ev.target.value, periodeList[0].kunci)} className={kelasSelect}>
             {periodeList.map((p) => (
               <option key={p.kunci} value={p.kunci}>
-                {p.kunci === 'semua' && pakaiStatus ? 'Semua periode' : p.label}
+                {p.label}
               </option>
             ))}
           </select>
