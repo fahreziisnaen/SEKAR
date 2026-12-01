@@ -486,4 +486,58 @@ describe('laporan per kategori', () => {
       revokeObjectURL.mockRestore();
     }
   });
+
+  it('menyaring Laporan Keuangan, Pemasukan, dan Pengeluaran berdasarkan kategori yang dipilih', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:uji');
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    try {
+      const daftar = [
+        buatTransaksi(1, 'masuk', 3_000_000, 'Penjualan tiket gelombang 1'),
+        buatTransaksi(2, 'keluar', 1_200_000, 'Sewa panggung utama'),
+      ];
+      pasangApiPalsu({
+        ...ruteDasar(USER_ADMIN, [buatEvent()]),
+        'GET /event/:id/transaksi': () => ({ json: { transaksi: daftar } }),
+      });
+
+      const u = userEvent.setup();
+      renderApp('/laporan');
+
+      expect(await screen.findByText('Penjualan tiket gelombang 1')).toBeInTheDocument();
+      expect(screen.getByText('Sewa panggung utama')).toBeInTheDocument();
+
+      const selectKategori = screen.getByLabelText('Kategori');
+      expect(selectKategori).toBeEnabled();
+
+      // Pilih kategori pengeluaran "Venue" (id=2): hanya transaksi Venue yang tampil.
+      await u.selectOptions(selectKategori, '2');
+      expect(screen.queryByText('Penjualan tiket gelombang 1')).not.toBeInTheDocument();
+      expect(screen.getByText('Sewa panggung utama')).toBeInTheDocument();
+      expect(screen.getByText('KATEGORI')).toBeInTheDocument();
+
+      // Pindah ke Laporan Pengeluaran: kategori "Venue" tetap terpilih.
+      await u.click(screen.getByRole('tab', { name: /Laporan Pengeluaran/i }));
+      expect(screen.getByLabelText('Kategori')).toHaveValue('2');
+      expect(screen.getByText('Sewa panggung utama')).toBeInTheDocument();
+
+      // Pindah ke Laporan Pemasukan: kategori pengeluaran otomatis di-reset ke semua.
+      await u.click(screen.getByRole('tab', { name: /Laporan Pemasukan/i }));
+      expect(screen.getByLabelText('Kategori')).toHaveValue('');
+      expect(screen.getByText('Penjualan tiket gelombang 1')).toBeInTheDocument();
+      expect(screen.queryByText('Sewa panggung utama')).not.toBeInTheDocument();
+
+      // Filter kategori dinonaktifkan pada Ringkasan Event.
+      await u.click(screen.getByRole('tab', { name: /Ringkasan Event/i }));
+      expect(screen.getByLabelText('Kategori')).toBeDisabled();
+
+      // Kembali ke Laporan Keuangan, pilih kategori Tiket (id=1), lalu ekspor CSV.
+      await u.click(screen.getByRole('tab', { name: /Laporan Keuangan/i }));
+      await u.selectOptions(screen.getByLabelText('Kategori'), '1');
+      await u.click(screen.getByRole('button', { name: 'Export Excel' }));
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+    } finally {
+      createObjectURL.mockRestore();
+      revokeObjectURL.mockRestore();
+    }
+  });
 });

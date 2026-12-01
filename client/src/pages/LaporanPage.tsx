@@ -11,6 +11,7 @@ import {
   useEvents,
   useHariIni,
   useLaporanKategori,
+  useMaster,
   useOrganisasiPublik,
   usePeserta,
   useRekap,
@@ -73,6 +74,7 @@ function Ringkasan({ event }: { event: EventDetail | undefined }) {
 export function LaporanPage() {
   const { event, pilih } = useEventAktif();
   const events = useEvents().data ?? [];
+  const master = useMaster().data;
   const org = useOrganisasiPublik().data;
   const toast = useToast();
   const hari = useHariIni();
@@ -83,6 +85,7 @@ export function LaporanPage() {
   const periode = periodeList.find((p) => p.kunci === params.get('periode')) ?? periodeList[0];
   const status: StatusEvent | 'semua' = STATUS_EVENT.find((s) => s === params.get('status')) ?? 'semua';
   const isKategori = jenis === 'kategori';
+  const pakaiKategori = jenis === 'keuangan' || jenis === 'pemasukan' || jenis === 'pengeluaran';
   const semuaEvent = isKategori && params.get('cakupan') === 'semua';
   const antarEvent = jenis === 'profit' || jenis === 'rekap';
   const pakaiStatus = antarEvent || semuaEvent;
@@ -94,12 +97,28 @@ export function LaporanPage() {
       ? queryPeriode(rentang, semuaEvent ? { status: status === 'semua' ? undefined : status } : { eventId: String(event!.id) })
       : null;
 
+  const kategoriMaster = master?.kategori ?? [];
+  const kategoriMasuk = kategoriMaster.filter((k) => k.jenis === 'masuk');
+  const kategoriKeluar = kategoriMaster.filter((k) => k.jenis === 'keluar');
+  const kategoriOpsi = jenis === 'pemasukan' ? kategoriMasuk : jenis === 'pengeluaran' ? kategoriKeluar : kategoriMaster;
+  const kategoriParam = Number(params.get('kategori'));
+  const kategoriId = pakaiKategori && Number.isInteger(kategoriParam) && kategoriParam > 0 ? kategoriParam : null;
+  const kategoriTerpilih = kategoriId && master ? (kategoriOpsi.find((k) => k.id === kategoriId) ?? null) : null;
+  const filterKategoriId = master ? (kategoriTerpilih?.id ?? null) : kategoriId;
+
   const ubah = (k: string, v: string, bawaan: string) =>
     setParams(
       (p) => {
         if (v === bawaan) p.delete(k);
         else p.set(k, v);
-        if (k === 'jenis' && v !== 'kategori') p.delete('cakupan');
+        if (k === 'jenis') {
+          if (v !== 'kategori') p.delete('cakupan');
+          if (v !== 'keuangan' && v !== 'pemasukan' && v !== 'pengeluaran') p.delete('kategori');
+          else if (v !== 'keuangan') {
+            const ada = kategoriMaster.find((x) => x.id === Number(p.get('kategori')));
+            if (ada && ada.jenis !== (v === 'pemasukan' ? 'masuk' : 'keluar')) p.delete('kategori');
+          }
+        }
         return p;
       },
       { replace: true },
@@ -109,7 +128,8 @@ export function LaporanPage() {
   const data = useDataLaporan(jenis, event ?? ({ id: 0 } as EventRingkas), rentang, qsRekap, qsKategori);
   if (!event) return null;
   const label = JENIS.find(([k]) => k === jenis)![1];
-  const r = ringkas(data.tx.data ?? []);
+  const txTersaring = filterKategoriId ? (data.tx.data ?? []).filter((x) => x.kategori.id === filterKategoriId) : (data.tx.data ?? []);
+  const r = ringkas(txTersaring);
 
   const barisCsv = (): Sel[][] | null => {
     if (jenis === 'keuangan' || jenis === 'pemasukan' || jenis === 'pengeluaran') {
@@ -171,7 +191,7 @@ export function LaporanPage() {
   const eksporExcel = () => {
     const baris = barisCsv();
     if (!baris) return toast('Data laporan masih dimuat. Coba lagi sebentar.');
-    unduhCsv(namaFileCsv(label, antarEvent || semuaEvent ? 'semua event' : event.nama), baris);
+    unduhCsv(namaFileCsv(label, antarEvent || semuaEvent ? 'semua event' : event.nama, ...(kategoriTerpilih ? [kategoriTerpilih.nama] : [])), baris);
     toast(`Menyiapkan ${label} (Excel)…`);
   };
 
@@ -209,7 +229,7 @@ export function LaporanPage() {
     ) : (
       <Memuat varian="tabel" baris={6} className="rounded-[20px] border border-line bg-white" />
     );
-  } else isi = tx.isPending ? <Memuat varian="tabel" baris={6} className="rounded-[20px] border border-line bg-white" /> : tx.isError ? <GagalMemuat error={tx.error} onRetry={() => void tx.refetch()} /> : <LaporanKeuangan event={event} r={r} jenis={jenis} />;
+  } else isi = tx.isPending ? <Memuat varian="tabel" baris={6} className="rounded-[20px] border border-line bg-white" /> : tx.isError ? <GagalMemuat error={tx.error} onRetry={() => void tx.refetch()} /> : <LaporanKeuangan event={event} r={r} jenis={jenis} kategoriNama={kategoriTerpilih?.nama} />;
 
   return (
     <div className="flex animate-fade-up flex-col gap-5">
@@ -271,6 +291,45 @@ export function LaporanPage() {
                 {LABEL_STATUS_EVENT[s]}
               </option>
             ))}
+          </select>
+        </label>
+        <label className={kelasFilter}>
+          Kategori
+          <select
+            value={pakaiKategori && filterKategoriId ? String(filterKategoriId) : ''}
+            disabled={!pakaiKategori}
+            onChange={(ev) => ubah('kategori', ev.target.value, '')}
+            className={kelasSelect}
+          >
+            <option value="">Semua kategori</option>
+            {jenis === 'keuangan' ? (
+              <>
+                {kategoriMasuk.length > 0 && (
+                  <optgroup label="Pemasukan">
+                    {kategoriMasuk.map((k) => (
+                      <option key={k.id} value={k.id}>
+                        {k.nama}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {kategoriKeluar.length > 0 && (
+                  <optgroup label="Pengeluaran">
+                    {kategoriKeluar.map((k) => (
+                      <option key={k.id} value={k.id}>
+                        {k.nama}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </>
+            ) : (
+              kategoriOpsi.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.nama}
+                </option>
+              ))
+            )}
           </select>
         </label>
       </div>

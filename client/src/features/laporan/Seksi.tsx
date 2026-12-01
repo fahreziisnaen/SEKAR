@@ -97,24 +97,26 @@ function BlokTandaTangan({ pic }: { pic?: string | null }) {
 const KOLOM_LAP = { '--kolom': '100px minmax(200px,2fr) 110px 120px 120px 130px', '--kolom-cetak': '78px minmax(0,2fr) 80px 92px 92px 98px' } as CSSProperties;
 const kelasGridLap = 'grid gap-2.5 [grid-template-columns:var(--kolom)] print:[grid-template-columns:var(--kolom-cetak)]';
 
-export function LaporanKeuangan({ event, r, jenis }: { event: EventRingkas; r: Ringkasan; jenis: JenisLaporanKeuangan }) {
+export function LaporanKeuangan({ event, r, jenis, kategoriNama }: { event: EventRingkas; r: Ringkasan; jenis: JenisLaporanKeuangan; kategoriNama?: string | null }) {
   const filter = jenis === 'pemasukan' ? 'masuk' : jenis === 'pengeluaran' ? 'keluar' : null;
   const { rows, saldoAkhir } = barisLaporan(r.list, filter);
   const judul = jenis === 'pemasukan' ? 'Laporan Pemasukan Event' : jenis === 'pengeluaran' ? 'Laporan Pengeluaran Event' : 'Laporan Keuangan Event';
   const totIn = filter === 'keluar' ? '—' : rupiah(r.masuk);
   const totOut = filter === 'masuk' ? '—' : rupiah(r.keluar);
+  const meta: [string, string][] = [
+    ['NAMA EVENT', event.nama],
+    ['PERIODE', periode(r.list)],
+    ...(kategoriNama ? ([['KATEGORI', kategoriNama]] as [string, string][]) : []),
+    ['PIC', event.pic.nama],
+  ];
 
   return (
     <article className="mx-auto flex w-full max-w-[980px] animate-fade-up flex-col gap-7 rounded-lg border border-line bg-white px-6 py-10 shadow-[0_30px_60px_-30px_rgba(18,38,74,.3)] sm:px-[52px] sm:py-12 print:max-w-none print:border-0 print:p-0 print:shadow-none">
       <KopLaporan nomor={nomorLaporan(event)} />
       <h2 className="m-0 font-display text-[28px] font-bold tracking-[-.01em] text-navy">{judul}</h2>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] rounded-md border border-line-ctl text-[13px]">
-        {[
-          ['NAMA EVENT', event.nama],
-          ['PERIODE', periode(r.list)],
-          ['PIC', event.pic.nama],
-        ].map(([k, v], i) => (
-          <div key={k} className={cx('flex flex-col gap-[3px] px-4 py-3', i < 2 && 'border-r border-line-ctl')}>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] rounded-md border border-line-ctl text-[13px]">
+        {meta.map(([k, v], i) => (
+          <div key={k} className={cx('flex flex-col gap-[3px] px-4 py-3', i < meta.length - 1 && 'border-r border-line-ctl')}>
             <span className="text-[11px] tracking-[.06em] text-ink-muted">{k}</span>
             <span className="font-bold text-navy">{v}</span>
           </div>

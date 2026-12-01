@@ -482,9 +482,10 @@ Progres event dihitung dari jumlah kebutuhan yang sudah selesai. Kebutuhan yang 
 
 1. Buka menu **Laporan**.
 2. Atur filter:
-   - **Event:** event yang dilaporkan.
+   - **Event:** event yang dilaporkan (atau **Seluruh event** pada laporan **Per Kategori**).
    - **Periode:** sepanjang event, bulan ini, kuartal berjalan, tahun berjalan, atau tahun lalu.
-   - **Status:** hanya untuk laporan antar-event.
+   - **Status:** hanya untuk laporan antar-event (termasuk **Per Kategori** saat memilih **Seluruh event**).
+   - **Kategori:** menyaring rincian transaksi pada **Laporan Keuangan**, **Laporan Pemasukan**, dan **Laporan Pengeluaran**.
 3. Pilih jenis laporan:
 
    | Jenis | Isi |
