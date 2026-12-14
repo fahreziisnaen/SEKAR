@@ -8,12 +8,13 @@ import {
   margin,
   perKategori,
   ringkasKategori,
+  ringkasMetode,
   type BarKategori,
   type BarisRingkasanKategori,
   type Ringkasan,
 } from '../../lib/keuangan';
 import { LABEL_PERAN, LABEL_STATUS_EVENT } from '../../lib/label';
-import type { BarisKategoriLaporan, BarisRekap, Dokumen, EventDetail, EventRingkas, Peserta, Transaksi, Tugas, Vendor } from '../../types';
+import type { BarisKategoriLaporan, BarisMetodeLaporan, BarisRekap, Dokumen, EventDetail, EventRingkas, Peserta, Transaksi, Tugas, Vendor } from '../../types';
 import { totalVendor } from '../administrasi/Seksi';
 import { labelLabaRugi } from '../keuangan/KartuKeuangan';
 
@@ -309,6 +310,183 @@ export function LaporanKategori({
           kosong="Belum ada transaksi pengeluaran pada filter ini."
         />
       </div>
+      <BlokTandaTangan pic={event?.pic.nama} />
+    </article>
+  );
+}
+
+/* ---------- Laporan per metode pembayaran (Tunai vs Non-Tunai) ---------- */
+
+const KOLOM_KELOMPOK_METODE = 'minmax(160px,1fr) 90px 130px 130px 140px';
+const KOLOM_RINCIAN_METODE = 'minmax(150px,1fr) 105px 80px 120px 120px 130px';
+
+function labelPilihanNonTunai(semua: BarisMetodeLaporan[], terpilih: { nama: string }[]): string {
+  if (semua.length === 0) return 'Tidak ada metode non-tunai';
+  if (terpilih.length === 0) return 'Tidak ada dipilih';
+  if (terpilih.length === semua.length) return `Semua (${terpilih.length} metode)`;
+  return terpilih.map((m) => m.nama).join(', ');
+}
+
+export function LaporanMetode({
+  event,
+  rows,
+  nonTunaiDipilih,
+  periodeLabel,
+  statusLabel,
+}: {
+  event: EventRingkas | null;
+  rows: BarisMetodeLaporan[];
+  nonTunaiDipilih: number[] | null;
+  periodeLabel: string;
+  statusLabel: string | null;
+}) {
+  const rm = ringkasMetode(rows, nonTunaiDipilih);
+  const rincian = [...rm.tunai.rows, ...rm.nonTunai.rows];
+  const keteranganNonTunai = labelPilihanNonTunai(rm.semuaNonTunai, rm.nonTunai.rows);
+  const meta: [string, string][] = event
+    ? [
+        ['NAMA EVENT', event.nama],
+        ['PERIODE', periodeLabel],
+        ['NON-TUNAI', keteranganNonTunai],
+        ['PIC', event.pic.nama],
+      ]
+    : [
+        ['CAKUPAN', statusLabel ? `Seluruh event (${statusLabel})` : 'Seluruh event'],
+        ['PERIODE', periodeLabel],
+        ['NON-TUNAI', keteranganNonTunai],
+      ];
+
+  const kelompokRows = [
+    { kunci: 'tunai', label: 'Tunai', sub: rm.tunai.rows.length ? rm.tunai.rows.map((r) => r.nama).join(', ') : 'Tidak ada metode tunai', data: rm.tunai },
+    { kunci: 'non_tunai', label: 'Non-Tunai', sub: keteranganNonTunai, data: rm.nonTunai },
+  ];
+
+  return (
+    <article className="mx-auto flex w-full max-w-[980px] animate-fade-up flex-col gap-7 rounded-lg border border-line bg-white px-6 py-10 shadow-[0_30px_60px_-30px_rgba(18,38,74,.3)] sm:px-[52px] sm:py-12 print:max-w-none print:border-0 print:p-0 print:shadow-none">
+      <KopLaporan nomor={event ? nomorLaporan(event) : 'No. SEKAR/LK/METODE'} />
+      <h2 className="m-0 font-display text-[28px] font-bold tracking-[-.01em] text-navy">Laporan Rekap per Metode Pembayaran (Tunai vs Non-Tunai)</h2>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] rounded-md border border-line-ctl text-[13px]">
+        {meta.map(([k, v], i) => (
+          <div key={k} className={cx('flex flex-col gap-[3px] px-4 py-3', i < meta.length - 1 && 'border-r border-line-ctl')}>
+            <span className="text-[11px] tracking-[.06em] text-ink-muted">{k}</span>
+            <span className="font-bold text-navy">{v}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3.5">
+        <div className="flex flex-col gap-1 rounded-md bg-cream px-[18px] py-4">
+          <span className="text-xs font-semibold text-accent-deep">Saldo Kas Tunai</span>
+          <span className={cx('font-display text-[22px] font-bold', rm.tunai.saldo < 0 ? 'text-danger-ink' : 'text-navy')}>
+            {(rm.tunai.saldo < 0 ? '− ' : '') + rupiah(Math.abs(rm.tunai.saldo))}
+          </span>
+          <span className="text-[11px] text-ink-muted">
+            Masuk {rupiah(rm.tunai.masuk)} · Keluar {rupiah(rm.tunai.keluar)} · {rm.tunai.jumlahTransaksi} transaksi
+          </span>
+        </div>
+        <div className="flex flex-col gap-1 rounded-md bg-primary/8 px-[18px] py-4">
+          <span className="text-xs font-semibold text-primary">Saldo Non-Tunai</span>
+          <span className={cx('font-display text-[22px] font-bold', rm.nonTunai.saldo < 0 ? 'text-danger-ink' : 'text-navy')}>
+            {(rm.nonTunai.saldo < 0 ? '− ' : '') + rupiah(Math.abs(rm.nonTunai.saldo))}
+          </span>
+          <span className="text-[11px] text-ink-muted">
+            Masuk {rupiah(rm.nonTunai.masuk)} · Keluar {rupiah(rm.nonTunai.keluar)} · {rm.nonTunai.jumlahTransaksi} transaksi
+          </span>
+        </div>
+        <div className="flex flex-col gap-1 rounded-md bg-navy px-[18px] py-4 print:[print-color-adjust:exact]">
+          <span className="text-xs font-semibold text-accent">Total Saldo ({labelLabaRugi(rm.saldo)})</span>
+          <span className="font-display text-[22px] font-bold text-white">{(rm.saldo < 0 ? '− ' : '') + rupiah(Math.abs(rm.saldo))}</span>
+          <span className="text-[11px] text-on-navy-soft">
+            Masuk {rupiah(rm.totalMasuk)} · Keluar {rupiah(rm.totalKeluar)} · {rm.totalTransaksi} transaksi
+          </span>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2.5 print:break-inside-avoid">
+        <div className="text-xs font-bold tracking-[.06em] text-navy uppercase">Perbandingan Tunai vs Non-Tunai</div>
+        <div className="overflow-x-auto print:overflow-visible">
+          <div className="min-w-[560px] text-[13px] print:min-w-0 print:text-xs">
+            <div className="grid gap-2.5 bg-navy px-3 py-2.5 text-xs font-semibold text-white print:[print-color-adjust:exact]" style={{ gridTemplateColumns: KOLOM_KELOMPOK_METODE }}>
+              <span>Kelompok</span>
+              <span className="text-right">Transaksi</span>
+              <span className="text-right">Pemasukan</span>
+              <span className="text-right">Pengeluaran</span>
+              <span className="text-right">Saldo</span>
+            </div>
+            {kelompokRows.map(({ kunci, label, sub, data }) => (
+              <div key={kunci} className="grid items-center gap-2.5 border-b border-line-soft px-3 py-3 text-ink-label" style={{ gridTemplateColumns: KOLOM_KELOMPOK_METODE }}>
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-bold text-navy">{label}</span>
+                  <span className="text-[11px] text-ink-muted">{sub}</span>
+                </span>
+                <span className="text-right text-ink-muted">{data.jumlahTransaksi}</span>
+                <span className="text-right text-success-ink">{rupiah(data.masuk)}</span>
+                <span className="text-right text-danger-ink">{rupiah(data.keluar)}</span>
+                <span className={cx('text-right font-bold', data.saldo < 0 ? 'text-danger-ink' : 'text-navy')}>
+                  {(data.saldo < 0 ? '− ' : '') + rupiah(Math.abs(data.saldo))}
+                </span>
+              </div>
+            ))}
+            <div className="grid gap-2.5 bg-surface-soft p-3 font-bold text-navy" style={{ gridTemplateColumns: KOLOM_KELOMPOK_METODE }}>
+              <span>Total</span>
+              <span className="text-right">{rm.totalTransaksi}</span>
+              <span className="text-right text-success-ink">{rupiah(rm.totalMasuk)}</span>
+              <span className="text-right text-danger-ink">{rupiah(rm.totalKeluar)}</span>
+              <span className={cx('text-right', rm.saldo < 0 ? 'text-danger-ink' : 'text-navy')}>
+                {(rm.saldo < 0 ? '− ' : '') + rupiah(Math.abs(rm.saldo))}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2.5 print:break-inside-avoid">
+        <div className="text-xs font-bold tracking-[.06em] text-navy uppercase">Rincian per Metode Pembayaran</div>
+        <div className="overflow-x-auto print:overflow-visible">
+          <div className="min-w-[640px] text-[13px] print:min-w-0 print:text-xs">
+            <div className="grid gap-2.5 bg-navy px-3 py-2.5 text-xs font-semibold text-white print:[print-color-adjust:exact]" style={{ gridTemplateColumns: KOLOM_RINCIAN_METODE }}>
+              <span>Metode Pembayaran</span>
+              <span>Kelompok</span>
+              <span className="text-right">Transaksi</span>
+              <span className="text-right">Pemasukan</span>
+              <span className="text-right">Pengeluaran</span>
+              <span className="text-right">Saldo</span>
+            </div>
+            {rincian.map((row) => (
+              <div key={row.metodeId} className="grid items-center gap-2.5 border-b border-line-soft px-3 py-2.5 text-ink-label" style={{ gridTemplateColumns: KOLOM_RINCIAN_METODE }}>
+                <span className="font-semibold text-navy">{row.nama}</span>
+                <span>
+                  <Badge
+                    status={row.kelompok === 'tunai' ? 'Tunai' : 'Non-Tunai'}
+                    size="sm"
+                    warna={row.kelompok === 'tunai' ? ['#FFF4D1', '#8A6300'] : ['#E4EDFF', '#2251B8']}
+                  />
+                </span>
+                <span className="text-right text-ink-muted">{row.jumlahTransaksi}</span>
+                <span className="text-right text-success-ink">{rupiah(row.masuk)}</span>
+                <span className="text-right text-danger-ink">{rupiah(row.keluar)}</span>
+                <span className={cx('text-right font-semibold', row.saldo < 0 ? 'text-danger-ink' : 'text-navy')}>
+                  {(row.saldo < 0 ? '− ' : '') + rupiah(Math.abs(row.saldo))}
+                </span>
+              </div>
+            ))}
+            {rincian.length === 0 && (
+              <div className="border-b border-line-soft px-3 py-5 text-center text-ink-muted">Belum ada metode pembayaran yang ditampilkan.</div>
+            )}
+            <div className="grid gap-2.5 bg-surface-soft p-3 font-bold text-navy" style={{ gridTemplateColumns: KOLOM_RINCIAN_METODE }}>
+              <span>Total</span>
+              <span />
+              <span className="text-right">{rm.totalTransaksi}</span>
+              <span className="text-right text-success-ink">{rupiah(rm.totalMasuk)}</span>
+              <span className="text-right text-danger-ink">{rupiah(rm.totalKeluar)}</span>
+              <span className={cx('text-right', rm.saldo < 0 ? 'text-danger-ink' : 'text-navy')}>
+                {(rm.saldo < 0 ? '− ' : '') + rupiah(Math.abs(rm.saldo))}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <BlokTandaTangan pic={event?.pic.nama} />
     </article>
   );

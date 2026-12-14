@@ -1,4 +1,4 @@
-import type { BarisKategoriLaporan, JenisTransaksi, KategoriKeuangan, Transaksi } from '../types';
+import type { BarisKategoriLaporan, BarisMetodeLaporan, JenisTransaksi, KategoriKeuangan, Transaksi } from '../types';
 
 export interface Ringkasan {
   masuk: number;
@@ -192,5 +192,81 @@ export function ringkasKategori(rows: BarisKategoriLaporan[]): RingkasanKategori
     saldo: m.totalJenis - k.totalJenis,
     jumlahTransaksiMasuk: m.jumlahTransaksi,
     jumlahTransaksiKeluar: k.jumlahTransaksi,
+  };
+}
+
+export type KelompokMetode = 'tunai' | 'non_tunai';
+
+export interface BarisRingkasanMetode {
+  metodeId: number;
+  nama: string;
+  kelompok: KelompokMetode;
+  masuk: number;
+  keluar: number;
+  saldo: number;
+  jumlahTransaksi: number;
+}
+
+export interface RingkasanKelompokMetode {
+  masuk: number;
+  keluar: number;
+  saldo: number;
+  jumlahTransaksi: number;
+  rows: BarisRingkasanMetode[];
+}
+
+export interface RingkasanMetode {
+  tunai: RingkasanKelompokMetode;
+  nonTunai: RingkasanKelompokMetode;
+  semuaNonTunai: BarisMetodeLaporan[];
+  totalMasuk: number;
+  totalKeluar: number;
+  saldo: number;
+  totalTransaksi: number;
+}
+
+/** Mengidentifikasi apakah nama metode pembayaran termasuk kas tunai. */
+export function isMetodeTunai(nama: string): boolean {
+  return nama.trim().toLowerCase() === 'tunai';
+}
+
+/** Rekap pemasukan, pengeluaran, dan saldo untuk Tunai vs Non-Tunai sesuai metode non-tunai yang dipilih (`null` = semua dipilih). */
+export function ringkasMetode(rows: BarisMetodeLaporan[], nonTunaiDipilih: number[] | null = null): RingkasanMetode {
+  const keBaris = (r: BarisMetodeLaporan, kelompok: KelompokMetode): BarisRingkasanMetode => ({
+    metodeId: r.metode.id,
+    nama: r.metode.nama,
+    kelompok,
+    masuk: r.masuk,
+    keluar: r.keluar,
+    saldo: r.masuk - r.keluar,
+    jumlahTransaksi: r.jumlahTransaksi,
+  });
+  const jumlahkan = (list: BarisRingkasanMetode[]): RingkasanKelompokMetode => {
+    const masuk = list.reduce((s, r) => s + r.masuk, 0);
+    const keluar = list.reduce((s, r) => s + r.keluar, 0);
+    return {
+      masuk,
+      keluar,
+      saldo: masuk - keluar,
+      jumlahTransaksi: list.reduce((s, r) => s + r.jumlahTransaksi, 0),
+      rows: list,
+    };
+  };
+
+  const tunaiRows = rows.filter((r) => isMetodeTunai(r.metode.nama)).map((r) => keBaris(r, 'tunai'));
+  const semuaNonTunai = rows.filter((r) => !isMetodeTunai(r.metode.nama));
+  const nonTunaiAktif = nonTunaiDipilih === null ? semuaNonTunai : semuaNonTunai.filter((r) => nonTunaiDipilih.includes(r.metode.id));
+  const nonTunaiRows = nonTunaiAktif.map((r) => keBaris(r, 'non_tunai'));
+
+  const tunai = jumlahkan(tunaiRows);
+  const nonTunai = jumlahkan(nonTunaiRows);
+  return {
+    tunai,
+    nonTunai,
+    semuaNonTunai,
+    totalMasuk: tunai.masuk + nonTunai.masuk,
+    totalKeluar: tunai.keluar + nonTunai.keluar,
+    saldo: tunai.saldo + nonTunai.saldo,
+    totalTransaksi: tunai.jumlahTransaksi + nonTunai.jumlahTransaksi,
   };
 }

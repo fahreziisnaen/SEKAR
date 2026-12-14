@@ -186,6 +186,44 @@ describe('laporan & notifikasi', () => {
     ]);
   });
 
+  it('merekap pemasukan dan pengeluaran per metode pembayaran (Tunai vs Non-Tunai)', async () => {
+    const { admin, m, sesi, ev } = await siapkan();
+    const tunai = (await sesi.agent.post('/api/master/metode').set('x-csrf-token', sesi.token).send({ nama: 'Tunai' })).body.metode;
+    const ev2 = await createEvent(sesi, admin.id, { nama: 'Family Day', tanggal: '2024-12-10' });
+    await sesi.agent.put(`/api/event/${ev2.id}`).set('x-csrf-token', sesi.token).send({ nama: 'Family Day', tanggal: '2024-12-10', lokasi: 'Batu', picId: admin.id, status: 'selesai', tahap: 4 });
+    const tx = (eventId: number, kategoriId: number, metodeId: number, nominal: number, tanggal: string) =>
+      sesi.agent.post(`/api/event/${eventId}/transaksi`).set('x-csrf-token', sesi.token).send({ tanggal, keterangan: 'X', kategoriId, nominal, metodeId, pihak: 'Pemberi Uji' });
+    await tx(ev.id, m.masuk.id, m.metode.id, 3000000, '2025-04-01');
+    await tx(ev.id, m.keluar.id, tunai.id, 400000, '2025-04-02');
+    await tx(ev2.id, m.masuk.id, tunai.id, 1200000, '2024-12-10');
+
+    const perEvent = await sesi.agent.get(`/api/laporan/metode?eventId=${ev.id}`);
+    expect(perEvent.status).toBe(200);
+    expect(perEvent.body.metode).toEqual(
+      expect.arrayContaining([
+        { metode: { id: m.metode.id, nama: 'Transfer Bank' }, masuk: 3000000, keluar: 0, jumlahTransaksi: 1 },
+        { metode: { id: tunai.id, nama: 'Tunai' }, masuk: 0, keluar: 400000, jumlahTransaksi: 1 },
+      ]),
+    );
+
+    const semua = await sesi.agent.get('/api/laporan/metode');
+    expect(semua.status).toBe(200);
+    expect(semua.body.metode).toEqual(
+      expect.arrayContaining([
+        { metode: { id: m.metode.id, nama: 'Transfer Bank' }, masuk: 3000000, keluar: 0, jumlahTransaksi: 1 },
+        { metode: { id: tunai.id, nama: 'Tunai' }, masuk: 1200000, keluar: 400000, jumlahTransaksi: 2 },
+      ]),
+    );
+
+    const selesaiDesember = await sesi.agent.get('/api/laporan/metode?status=selesai&dari=2024-12-01&sampai=2024-12-31');
+    expect(selesaiDesember.body.metode).toEqual(
+      expect.arrayContaining([
+        { metode: { id: m.metode.id, nama: 'Transfer Bank' }, masuk: 0, keluar: 0, jumlahTransaksi: 0 },
+        { metode: { id: tunai.id, nama: 'Tunai' }, masuk: 1200000, keluar: 0, jumlahTransaksi: 1 },
+      ]),
+    );
+  });
+
   it('memberi notifikasi tenggat dan pengeluaran mendekati budget sesuai pengaturan', async () => {
     const { admin, m, sesi, ev } = await siapkan();
     const { prisma } = await import('../src/lib/prisma.js');

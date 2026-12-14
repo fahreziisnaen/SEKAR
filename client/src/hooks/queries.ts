@@ -5,6 +5,7 @@ import { api, ApiError, keFormData, kirimBerkas, type OnProgres } from '../lib/a
 import { hariIni } from '../lib/tanggal';
 import type {
   BarisKategoriLaporan,
+  BarisMetodeLaporan,
   BarisRekap,
   DataPasangMfa,
   Dokumen,
@@ -263,12 +264,12 @@ export type JenisMaster = 'kategori' | 'metode' | 'jenis-dokumen';
 export function useTambahMaster() {
   return useMutasi(
     ({ jenisMaster, ...body }: { jenisMaster: JenisMaster; nama: string; jenis?: KategoriKeuangan['jenis'] }) => api(`/master/${jenisMaster}`, { method: 'POST', body }),
-    [['master']],
+    [['master'], ['laporan-metode']],
   );
 }
 
 export function useHapusMaster() {
-  return useMutasi(({ jenisMaster, id }: { jenisMaster: JenisMaster; id: number }) => api(`/master/${jenisMaster}/${id}`, { method: 'DELETE' }), [['master']]);
+  return useMutasi(({ jenisMaster, id }: { jenisMaster: JenisMaster; id: number }) => api(`/master/${jenisMaster}/${id}`, { method: 'DELETE' }), [['master'], ['laporan-metode']]);
 }
 
 export function useSimpanTemplate() {
@@ -328,8 +329,8 @@ export interface InputEvent {
   estimasiPengeluaran: number;
 }
 
-/** Perubahan data event memengaruhi daftar, detail, rekap, laporan kategori, dan notifikasi. */
-const KEY_EVENT: QueryKey[] = [['event'], ['rekap'], ['laporan-kategori'], ['notifikasi']];
+/** Perubahan data event memengaruhi daftar, detail, rekap, laporan kategori, laporan metode, dan notifikasi. */
+const KEY_EVENT: QueryKey[] = [['event'], ['rekap'], ['laporan-kategori'], ['laporan-metode'], ['notifikasi']];
 
 export function useBuatEvent() {
   return useMutasi(
@@ -534,6 +535,16 @@ export function useLaporanKategori(query: string | null) {
   return useQuery({
     queryKey: ['laporan-kategori', query],
     queryFn: async () => (await api<{ kategori: BarisKategoriLaporan[] }>(`/laporan/kategori${query}`)).kategori,
+    enabled: query !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** `query` null = tidak dimuat (jenis laporan lain sedang dibuka). */
+export function useLaporanMetode(query: string | null) {
+  return useQuery({
+    queryKey: ['laporan-metode', query],
+    queryFn: async () => (await api<{ metode: BarisMetodeLaporan[] }>(`/laporan/metode${query}`)).metode,
     enabled: query !== null,
     placeholderData: keepPreviousData,
   });

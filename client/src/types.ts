@@ -217,6 +217,13 @@ export interface BarisKategoriLaporan {
   jumlahTransaksi: number;
 }
 
+export interface BarisMetodeLaporan {
+  metode: Ref;
+  masuk: number;
+  keluar: number;
+  jumlahTransaksi: number;
+}
+
 export type Notifikasi =
   | { tipe: 'tenggat'; id: string; event: Ref; judul: string; pic: string | null; tanggal: string; lewat: boolean }
   | { tipe: 'keuangan'; id: string; event: Ref; persen: number };

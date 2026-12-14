@@ -482,10 +482,11 @@ Progres event dihitung dari jumlah kebutuhan yang sudah selesai. Kebutuhan yang 
 
 1. Buka menu **Laporan**.
 2. Atur filter:
-   - **Event:** event yang dilaporkan (atau **Seluruh event** pada laporan **Per Kategori**).
+   - **Event:** event yang dilaporkan (atau **Seluruh event** pada laporan **Per Kategori** dan **Per Metode**).
    - **Periode:** sepanjang event, bulan ini, kuartal berjalan, tahun berjalan, atau tahun lalu.
-   - **Status:** hanya untuk laporan antar-event (termasuk **Per Kategori** saat memilih **Seluruh event**).
+   - **Status:** hanya untuk laporan antar-event (termasuk **Per Kategori** dan **Per Metode** saat memilih **Seluruh event**).
    - **Kategori:** menyaring rincian transaksi pada **Laporan Keuangan**, **Laporan Pemasukan**, dan **Laporan Pengeluaran**.
+   - **Pilihan Non-Tunai:** pada laporan **Per Metode**, tersedia checkbox seluruh metode non-tunai (semuanya tercentang secara bawaan) untuk crosscheck Tunai vs Non-Tunai.
 3. Pilih jenis laporan:
 
    | Jenis | Isi |
@@ -495,6 +496,7 @@ Progres event dihitung dari jumlah kebutuhan yang sudah selesai. Kebutuhan yang 
    | Laporan Pemasukan | Rincian dana masuk |
    | Laporan Pengeluaran | Rincian dana keluar |
    | Per Kategori | Total pemasukan dan pengeluaran per kategori (per event atau seluruh event) |
+   | Per Metode | Rekap pemasukan, pengeluaran, dan saldo Tunai vs Non-Tunai |
    | Keuntungan / Kerugian | Perbandingan untung/rugi antar event |
    | Rekap Event | Semua event dalam satu tabel |
    | Administrasi | Ringkasan dokumen, peserta, vendor, dan kebutuhan |

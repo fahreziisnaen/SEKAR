@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { Icon, type NamaIkon } from '../components/icons';
 import { GagalMemuat, Memuat } from '../components/Status';
@@ -11,6 +11,7 @@ import {
   useEvents,
   useHariIni,
   useLaporanKategori,
+  useLaporanMetode,
   useMaster,
   useOrganisasiPublik,
   usePeserta,
@@ -21,14 +22,14 @@ import {
 } from '../hooks/queries';
 import { namaFileCsv, unduhCsv, type Sel } from '../lib/ekspor';
 import { formatTanggalPanjang } from '../lib/format';
-import { barisLaporan, margin, ringkas, ringkasKategori } from '../lib/keuangan';
+import { barisLaporan, isMetodeTunai, margin, ringkas, ringkasKategori, ringkasMetode } from '../lib/keuangan';
 import { LABEL_STATUS_EVENT, STATUS_EVENT } from '../lib/label';
 import { daftarPeriode, queryPeriode } from '../lib/tanggal';
 import type { EventDetail, EventRingkas, StatusEvent } from '../types';
 import { EventOverview } from '../features/event/EventOverview';
-import { LaporanAdministrasi, LaporanKategori, LaporanKeuangan, RekapEvent, barisAdministrasi } from '../features/laporan/Seksi';
+import { LaporanAdministrasi, LaporanKategori, LaporanKeuangan, LaporanMetode, RekapEvent, barisAdministrasi } from '../features/laporan/Seksi';
 
-type Jenis = 'ringkasan' | 'keuangan' | 'pemasukan' | 'pengeluaran' | 'kategori' | 'profit' | 'rekap' | 'administrasi';
+type Jenis = 'ringkasan' | 'keuangan' | 'pemasukan' | 'pengeluaran' | 'kategori' | 'metode' | 'profit' | 'rekap' | 'administrasi';
 
 const JENIS: [Jenis, string, string, NamaIkon][] = [
   ['ringkasan', 'Ringkasan Event', 'Informasi & status event', 'cal'],
@@ -36,6 +37,7 @@ const JENIS: [Jenis, string, string, NamaIkon][] = [
   ['pemasukan', 'Laporan Pemasukan', 'Rincian dana masuk', 'up'],
   ['pengeluaran', 'Laporan Pengeluaran', 'Rincian dana keluar', 'down'],
   ['kategori', 'Per Kategori', 'Total masuk & keluar per kategori', 'chart'],
+  ['metode', 'Per Metode', 'Rekap tunai vs non-tunai', 'card'],
   ['profit', 'Keuntungan / Kerugian', 'Perbandingan antar event', 'trend'],
   ['rekap', 'Rekap Event', 'Semua event dalam satu tabel', 'list'],
   ['administrasi', 'Administrasi', 'Dokumen, peserta, vendor', 'file'],
@@ -51,6 +53,7 @@ function useDataLaporan(
   rentang: { dari: string | null; sampai: string | null },
   qsRekap: string,
   qsKategori: string | null,
+  qsMetode: string | null,
 ) {
   const perTransaksi = jenis === 'keuangan' || jenis === 'pemasukan' || jenis === 'pengeluaran';
   const antarEvent = jenis === 'profit' || jenis === 'rekap';
@@ -59,6 +62,7 @@ function useDataLaporan(
     tx: useTransaksi(perTransaksi ? event.id : undefined, rentang),
     rekap: useRekap(antarEvent ? qsRekap : null),
     kategori: useLaporanKategori(qsKategori),
+    metode: useLaporanMetode(qsMetode),
     detail: useEventDetail(jenis === 'ringkasan' || perAdministrasi ? event.id : undefined),
     dokumen: useDokumen(perAdministrasi ? event.id : undefined),
     peserta: usePeserta(perAdministrasi ? event.id : undefined),
@@ -85,17 +89,24 @@ export function LaporanPage() {
   const periode = periodeList.find((p) => p.kunci === params.get('periode')) ?? periodeList[0];
   const status: StatusEvent | 'semua' = STATUS_EVENT.find((s) => s === params.get('status')) ?? 'semua';
   const isKategori = jenis === 'kategori';
+  const isMetode = jenis === 'metode';
+  const pakaiCakupanSemua = isKategori || isMetode;
   const pakaiKategori = jenis === 'keuangan' || jenis === 'pemasukan' || jenis === 'pengeluaran';
-  const semuaEvent = isKategori && params.get('cakupan') === 'semua';
+  const semuaEvent = pakaiCakupanSemua && params.get('cakupan') === 'semua';
   const antarEvent = jenis === 'profit' || jenis === 'rekap';
   const pakaiStatus = antarEvent || semuaEvent;
   const pakaiPeriode = jenis !== 'ringkasan' && jenis !== 'administrasi';
   const rentang = pakaiPeriode ? periode : periodeList[0];
   const qsRekap = queryPeriode(rentang, { status: status === 'semua' ? undefined : status });
-  const qsKategori =
-    isKategori && (semuaEvent || event)
+  const qsCakupan = (aktif: boolean) =>
+    aktif && (semuaEvent || event)
       ? queryPeriode(rentang, semuaEvent ? { status: status === 'semua' ? undefined : status } : { eventId: String(event!.id) })
       : null;
+  const qsKategori = qsCakupan(isKategori);
+  const qsMetode = qsCakupan(isMetode);
+
+  // `null` = seluruh pilihan non-tunai aktif secara bawaan.
+  const [nonTunaiDipilih, setNonTunaiDipilih] = useState<number[] | null>(null);
 
   const kategoriMaster = master?.kategori ?? [];
   const kategoriMasuk = kategoriMaster.filter((k) => k.jenis === 'masuk');
@@ -112,7 +123,7 @@ export function LaporanPage() {
         if (v === bawaan) p.delete(k);
         else p.set(k, v);
         if (k === 'jenis') {
-          if (v !== 'kategori') p.delete('cakupan');
+          if (v !== 'kategori' && v !== 'metode') p.delete('cakupan');
           if (v !== 'keuangan' && v !== 'pemasukan' && v !== 'pengeluaran') p.delete('kategori');
           else if (v !== 'keuangan') {
             const ada = kategoriMaster.find((x) => x.id === Number(p.get('kategori')));
@@ -125,11 +136,21 @@ export function LaporanPage() {
     );
 
   // Hook dipanggil tanpa syarat; tanpa event, AppShell sudah menampilkan keadaan kosong.
-  const data = useDataLaporan(jenis, event ?? ({ id: 0 } as EventRingkas), rentang, qsRekap, qsKategori);
+  const data = useDataLaporan(jenis, event ?? ({ id: 0 } as EventRingkas), rentang, qsRekap, qsKategori, qsMetode);
   if (!event) return null;
   const label = JENIS.find(([k]) => k === jenis)![1];
   const txTersaring = filterKategoriId ? (data.tx.data ?? []).filter((x) => x.kategori.id === filterKategoriId) : (data.tx.data ?? []);
   const r = ringkas(txTersaring);
+  const sumberMetode = master?.metode ?? (data.metode.data ?? []).map((m) => m.metode);
+  const nonTunaiMetode = sumberMetode.filter((m) => !isMetodeTunai(m.nama));
+  const toggleNonTunai = (id: number) => {
+    const semuaIds = nonTunaiMetode.map((m) => m.id);
+    setNonTunaiDipilih((prev) => {
+      const saatIni = prev ?? semuaIds;
+      const lanjut = saatIni.includes(id) ? saatIni.filter((x) => x !== id) : [...saatIni, id];
+      return lanjut.length === semuaIds.length ? null : lanjut;
+    });
+  };
 
   const barisCsv = (): Sel[][] | null => {
     if (jenis === 'keuangan' || jenis === 'pemasukan' || jenis === 'pengeluaran') {
@@ -151,6 +172,24 @@ export function LaporanPage() {
         ...barisJenis('Pengeluaran', rk.keluar),
         ['Total Pengeluaran', '', rk.jumlahTransaksiKeluar, rk.keluar.length ? 100 : 0, rk.totalKeluar],
         ['Selisih (Keuntungan/Kerugian)', '', rk.jumlahTransaksiMasuk + rk.jumlahTransaksiKeluar, '', rk.saldo],
+      ];
+    }
+    if (isMetode) {
+      if (!data.metode.data) return null;
+      const rm = ringkasMetode(data.metode.data, nonTunaiDipilih);
+      return [
+        ['Kelompok', 'Metode', 'Jumlah Transaksi', 'Pemasukan', 'Pengeluaran', 'Saldo'],
+        ['Tunai', 'Semua metode tunai', rm.tunai.jumlahTransaksi, rm.tunai.masuk, rm.tunai.keluar, rm.tunai.saldo],
+        ['Non-Tunai', rm.nonTunai.rows.map((x) => x.nama).join(', ') || '-', rm.nonTunai.jumlahTransaksi, rm.nonTunai.masuk, rm.nonTunai.keluar, rm.nonTunai.saldo],
+        ...[...rm.tunai.rows, ...rm.nonTunai.rows].map((row) => [
+          row.kelompok === 'tunai' ? 'Tunai' : 'Non-Tunai',
+          row.nama,
+          row.jumlahTransaksi,
+          row.masuk,
+          row.keluar,
+          row.saldo,
+        ]),
+        ['Total', '', rm.totalTransaksi, rm.totalMasuk, rm.totalKeluar, rm.saldo],
       ];
     }
     if (antarEvent) {
@@ -201,7 +240,7 @@ export function LaporanPage() {
     setTimeout(() => window.print(), 300);
   };
 
-  const { tx, rekap, kategori, detail, dokumen, peserta, vendor, tugas } = data;
+  const { tx, rekap, kategori, metode, detail, dokumen, peserta, vendor, tugas } = data;
   let isi: ReactNode;
   if (jenis === 'ringkasan') isi = detail.isError ? <GagalMemuat error={detail.error} onRetry={() => void detail.refetch()} /> : <Ringkasan event={detail.data} />;
   else if (isKategori)
@@ -213,6 +252,20 @@ export function LaporanPage() {
       <LaporanKategori
         event={semuaEvent ? null : event}
         rows={kategori.data}
+        periodeLabel={periode.label}
+        statusLabel={semuaEvent && status !== 'semua' ? LABEL_STATUS_EVENT[status] : null}
+      />
+    );
+  else if (isMetode)
+    isi = metode.isPending ? (
+      <Memuat varian="tabel" baris={6} className="rounded-[20px] border border-line bg-white" />
+    ) : metode.isError ? (
+      <GagalMemuat error={metode.error} onRetry={() => void metode.refetch()} />
+    ) : (
+      <LaporanMetode
+        event={semuaEvent ? null : event}
+        rows={metode.data}
+        nonTunaiDipilih={nonTunaiDipilih}
         periodeLabel={periode.label}
         statusLabel={semuaEvent && status !== 'semua' ? LABEL_STATUS_EVENT[status] : null}
       />
@@ -264,7 +317,7 @@ export function LaporanPage() {
             }}
             className={kelasSelect}
           >
-            {(antarEvent || isKategori) && <option value="">Seluruh event</option>}
+            {(antarEvent || pakaiCakupanSemua) && <option value="">Seluruh event</option>}
             {events.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.nama}
@@ -333,6 +386,53 @@ export function LaporanPage() {
           </select>
         </label>
       </div>
+
+      {isMetode && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-line bg-white px-4 py-3.5 print:hidden">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+            <span className="text-xs font-semibold text-ink-muted">Pilihan Non-Tunai:</span>
+            {nonTunaiMetode.length === 0 ? (
+              <span className="text-xs text-ink-muted">Belum ada metode non-tunai.</span>
+            ) : (
+              <div role="group" aria-label="Pilihan metode non-tunai" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {nonTunaiMetode.map((m) => {
+                  const checked = nonTunaiDipilih === null || nonTunaiDipilih.includes(m.id);
+                  return (
+                    <label key={m.id} className="flex cursor-pointer items-center gap-2 text-[13px] font-semibold text-navy select-none">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleNonTunai(m.id)}
+                        className="size-4 cursor-pointer rounded accent-primary"
+                      />
+                      <span>{m.nama}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          {nonTunaiMetode.length > 1 && (
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setNonTunaiDipilih(null)}
+                className="cursor-pointer border-none bg-transparent p-0 font-semibold text-primary hover:underline"
+              >
+                Pilih semua
+              </button>
+              <span className="text-line-strong">·</span>
+              <button
+                type="button"
+                onClick={() => setNonTunaiDipilih([])}
+                className="cursor-pointer border-none bg-transparent p-0 font-semibold text-ink-muted hover:text-navy hover:underline"
+              >
+                Kosongkan
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div role="tablist" aria-label="Jenis laporan" className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-2.5 sm:gap-3 print:hidden">
         {JENIS.map(([k, l, desc, icon]) => {

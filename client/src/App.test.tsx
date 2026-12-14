@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { ToastProvider } from './components/Toast';
-import { buatEvent, buatTransaksi, kendaliUnggah, pasangApiPalsu, ruteDasar, USER_ADMIN, USER_PENINJAU } from './test/fakeApi';
+import { buatEvent, buatTransaksi, kendaliUnggah, MASTER, pasangApiPalsu, ruteDasar, USER_ADMIN, USER_PENINJAU } from './test/fakeApi';
 import type { SessionUser } from './types';
 
 function renderApp(url: string) {
@@ -535,6 +535,103 @@ describe('laporan per kategori', () => {
       await u.selectOptions(screen.getByLabelText('Kategori'), '1');
       await u.click(screen.getByRole('button', { name: 'Export Excel' }));
       expect(createObjectURL).toHaveBeenCalledTimes(1);
+    } finally {
+      createObjectURL.mockRestore();
+      revokeObjectURL.mockRestore();
+    }
+  });
+});
+
+describe('laporan per metode pembayaran', () => {
+  it('merekap Tunai vs Non-Tunai dengan semua checkbox non-tunai tercentang default, bisa difilter, dan diekspor', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:uji');
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    try {
+      const metodes = [
+        { id: 1, nama: 'Transfer Bank' },
+        { id: 2, nama: 'QRIS' },
+        { id: 3, nama: 'Tunai' },
+        { id: 4, nama: 'E-Wallet' },
+      ];
+      const panggilan = pasangApiPalsu({
+        ...ruteDasar(USER_ADMIN, [buatEvent(), buatEvent({ id: 8, nama: 'Workshop Uji', status: 'selesai' })]),
+        'GET /master': () => ({ json: { ...MASTER, metode: metodes } }),
+        'GET /event/:id/transaksi': () => ({ json: { transaksi: [] } }),
+        'GET /laporan/metode': ({ path }) => {
+          if (path.includes('status=selesai')) {
+            return {
+              json: {
+                metode: [
+                  { metode: metodes[0], masuk: 2_000_000, keluar: 0, jumlahTransaksi: 1 },
+                  { metode: metodes[1], masuk: 0, keluar: 0, jumlahTransaksi: 0 },
+                  { metode: metodes[2], masuk: 500_000, keluar: 100_000, jumlahTransaksi: 2 },
+                  { metode: metodes[3], masuk: 0, keluar: 0, jumlahTransaksi: 0 },
+                ],
+              },
+            };
+          }
+          return {
+            json: {
+              metode: [
+                { metode: metodes[0], masuk: 5_000_000, keluar: 2_000_000, jumlahTransaksi: 3 },
+                { metode: metodes[1], masuk: 1_500_000, keluar: 0, jumlahTransaksi: 2 },
+                { metode: metodes[2], masuk: 1_000_000, keluar: 400_000, jumlahTransaksi: 4 },
+                { metode: metodes[3], masuk: 500_000, keluar: 200_000, jumlahTransaksi: 2 },
+              ],
+            },
+          };
+        },
+      });
+
+      const u = userEvent.setup();
+      renderApp('/laporan');
+
+      await u.click(await screen.findByRole('tab', { name: /Per Metode/i }));
+      expect(await screen.findByRole('heading', { name: 'Laporan Rekap per Metode Pembayaran (Tunai vs Non-Tunai)' })).toBeInTheDocument();
+      expect(panggilan.some((p) => p.path === '/laporan/metode?eventId=7')).toBe(true);
+
+      // Semua checkbox non-tunai hadir dan defaultnya tercentang semua (Tunai tidak jadi checkbox non-tunai).
+      const grup = screen.getByRole('group', { name: 'Pilihan metode non-tunai' });
+      const cbBank = within(grup).getByRole('checkbox', { name: 'Transfer Bank' });
+      const cbQris = within(grup).getByRole('checkbox', { name: 'QRIS' });
+      const cbEwallet = within(grup).getByRole('checkbox', { name: 'E-Wallet' });
+      expect(cbBank).toBeChecked();
+      expect(cbQris).toBeChecked();
+      expect(cbEwallet).toBeChecked();
+      expect(within(grup).queryByRole('checkbox', { name: 'Tunai' })).not.toBeInTheDocument();
+
+      // Saldo Tunai = 600.000, Saldo Non-Tunai = 4.800.000, Total = 5.400.000.
+      expect(screen.getAllByText('Rp 600.000').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Rp 4.800.000').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Rp 5.400.000').length).toBeGreaterThan(0);
+
+      // Hapus centang E-Wallet: Non-Tunai berubah jadi 4.500.000, Total = 5.100.000.
+      await u.click(cbEwallet);
+      expect(cbEwallet).not.toBeChecked();
+      expect(screen.getAllByText('Rp 4.500.000').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Rp 5.100.000').length).toBeGreaterThan(0);
+
+      // Kosongkan non-tunai, lalu Pilih semua lagi.
+      await u.click(screen.getByRole('button', { name: 'Kosongkan' }));
+      expect(cbBank).not.toBeChecked();
+      expect(cbQris).not.toBeChecked();
+      expect(screen.getAllByText('Tidak ada dipilih').length).toBeGreaterThan(0);
+
+      await u.click(screen.getByRole('button', { name: 'Pilih semua' }));
+      expect(cbBank).toBeChecked();
+      expect(cbQris).toBeChecked();
+      expect(cbEwallet).toBeChecked();
+
+      // Cakupan seluruh event + filter Status.
+      await u.selectOptions(screen.getByLabelText('Event'), '');
+      await u.selectOptions(screen.getByLabelText('Status'), 'selesai');
+      expect(await screen.findByText('Seluruh event (Selesai)')).toBeInTheDocument();
+      expect(panggilan.some((p) => p.path === '/laporan/metode?status=selesai')).toBe(true);
+
+      // Ekspor CSV.
+      await u.click(screen.getByRole('button', { name: 'Export Excel' }));
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole('status')).toHaveTextContent('Menyiapkan Per Metode (Excel)');
     } finally {
       createObjectURL.mockRestore();
       revokeObjectURL.mockRestore();

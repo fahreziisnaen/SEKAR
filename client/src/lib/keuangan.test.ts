@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { JenisTransaksi, KategoriKeuangan, Transaksi } from '../types';
-import { barisLaporan, budgetVsRealisasi, capaian, margin, perKategori, ringkas, ringkasKategori } from './keuangan';
+import { barisLaporan, budgetVsRealisasi, capaian, isMetodeTunai, margin, perKategori, ringkas, ringkasKategori, ringkasMetode } from './keuangan';
 
 const KATEGORI: KategoriKeuangan[] = [
   { id: 1, nama: 'Tiket', jenis: 'masuk' },
@@ -139,5 +139,39 @@ describe('ringkasKategori', () => {
       jumlahTransaksiMasuk: 0,
       jumlahTransaksiKeluar: 0,
     });
+  });
+});
+
+describe('ringkasMetode', () => {
+  const ROWS = [
+    { metode: { id: 1, nama: 'Transfer Bank' }, masuk: 5_000_000, keluar: 2_000_000, jumlahTransaksi: 3 },
+    { metode: { id: 2, nama: 'QRIS' }, masuk: 1_500_000, keluar: 0, jumlahTransaksi: 2 },
+    { metode: { id: 3, nama: 'Tunai' }, masuk: 1_000_000, keluar: 400_000, jumlahTransaksi: 4 },
+    { metode: { id: 4, nama: 'E-Wallet' }, masuk: 500_000, keluar: 200_000, jumlahTransaksi: 2 },
+  ];
+
+  it('mengenali metode tunai secara case-insensitive', () => {
+    expect(isMetodeTunai('Tunai')).toBe(true);
+    expect(isMetodeTunai('  tunai ')).toBe(true);
+    expect(isMetodeTunai('Transfer Bank')).toBe(false);
+  });
+
+  it('merekap Tunai vs semua Non-Tunai secara bawaan dan saat difilter sebagian', () => {
+    const semua = ringkasMetode(ROWS);
+    expect(semua.tunai).toMatchObject({ masuk: 1_000_000, keluar: 400_000, saldo: 600_000, jumlahTransaksi: 4 });
+    expect(semua.nonTunai).toMatchObject({ masuk: 7_000_000, keluar: 2_200_000, saldo: 4_800_000, jumlahTransaksi: 7 });
+    expect(semua.totalMasuk).toBe(8_000_000);
+    expect(semua.totalKeluar).toBe(2_600_000);
+    expect(semua.saldo).toBe(5_400_000);
+    expect(semua.semuaNonTunai).toHaveLength(3);
+
+    const sebagian = ringkasMetode(ROWS, [1, 2]);
+    expect(sebagian.tunai.saldo).toBe(600_000);
+    expect(sebagian.nonTunai).toMatchObject({ masuk: 6_500_000, keluar: 2_000_000, saldo: 4_500_000, jumlahTransaksi: 5 });
+    expect(sebagian.nonTunai.rows.map((r) => r.nama)).toEqual(['Transfer Bank', 'QRIS']);
+
+    const kosongNonTunai = ringkasMetode(ROWS, []);
+    expect(kosongNonTunai.nonTunai).toMatchObject({ masuk: 0, keluar: 0, saldo: 0, jumlahTransaksi: 0 });
+    expect(kosongNonTunai.saldo).toBe(600_000);
   });
 });

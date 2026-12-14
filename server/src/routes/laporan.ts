@@ -13,10 +13,20 @@ export const laporanRouter = Router();
 laporanRouter.use(requireAuth);
 
 const rekapSchema = z.object({ status: z.enum(STATUS_EVENT).optional() });
-const kategoriSchema = z.object({
+const filterLaporanSchema = z.object({
   eventId: z.coerce.number().int().positive().optional(),
   status: z.enum(STATUS_EVENT).optional(),
 });
+
+async function whereTransaksiLaporan(query: unknown): Promise<Prisma.TransaksiWhereInput> {
+  const { eventId, status } = filterLaporanSchema.parse(query);
+  const tanggal = filterRentang(query);
+  if (eventId) await pastikanEvent(eventId);
+  return {
+    ...(eventId ? { eventId } : status ? { event: { status: status as StatusEvent } } : {}),
+    tanggal,
+  };
+}
 
 /** Untung/rugi per event; `dari`/`sampai` membatasi transaksi yang dihitung, `status` membatasi event. */
 laporanRouter.get('/rekap', async (req, res) => {
@@ -50,13 +60,7 @@ laporanRouter.get('/rekap', async (req, res) => {
 
 /** Total pemasukan dan pengeluaran per kategori; dapat difilter per event, status event, dan periode tanggal. */
 laporanRouter.get('/kategori', async (req, res) => {
-  const { eventId, status } = kategoriSchema.parse(req.query);
-  const tanggal = filterRentang(req.query);
-  if (eventId) await pastikanEvent(eventId);
-  const where: Prisma.TransaksiWhereInput = {
-    ...(eventId ? { eventId } : status ? { event: { status: status as StatusEvent } } : {}),
-    tanggal,
-  };
+  const where = await whereTransaksiLaporan(req.query);
   const [kategoris, sums] = await Promise.all([
     prisma.kategoriKeuangan.findMany({ select: { id: true, nama: true } }),
     prisma.transaksi.groupBy({
@@ -79,4 +83,29 @@ laporanRouter.get('/kategori', async (req, res) => {
     }))
     .sort((a, b) => b.total - a.total || a.kategori.nama.localeCompare(b.kategori.nama));
   res.json({ kategori: rows });
+});
+
+/** Rekap pemasukan, pengeluaran, dan saldo per metode pembayaran (Tunai vs Non-Tunai). */
+laporanRouter.get('/metode', async (req, res) => {
+  const where = await whereTransaksiLaporan(req.query);
+  const [metodes, sums] = await Promise.all([
+    prisma.metodePembayaran.findMany({ orderBy: [{ urutan: 'asc' }, { nama: 'asc' }], select: { id: true, nama: true } }),
+    prisma.transaksi.groupBy({
+      by: ['metodeId', 'jenis'],
+      where,
+      _sum: { nominal: true },
+      _count: { _all: true },
+    }),
+  ]);
+  const rows = metodes.map((metode) => {
+    const milik = sums.filter((s) => s.metodeId === metode.id);
+    const total = (jenis: 'masuk' | 'keluar') => keAngka(milik.find((s) => s.jenis === jenis)?._sum.nominal);
+    return {
+      metode,
+      masuk: total('masuk'),
+      keluar: total('keluar'),
+      jumlahTransaksi: milik.reduce((n, s) => n + s._count._all, 0),
+    };
+  });
+  res.json({ metode: rows });
 });
